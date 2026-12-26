@@ -75,10 +75,12 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -86,6 +88,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -222,11 +225,12 @@ fun ChatListScreen(
         openExportShareSheet(context, item, exportChooserTitle)
     }
 
-    // Coming back from a chat: refresh so new or renamed chats appear.
-    var resumedOnce by remember { mutableStateOf(false) }
+    // Coming back from a chat or the background: refresh so new or renamed chats appear. Saveable:
+    // the screen leaves composition while a chat is open, a plain remember would skip that refresh.
+    var resumedOnce by rememberSaveable { mutableStateOf(false) }
     LifecycleResumeEffect(Unit) {
         if (resumedOnce) {
-            vm.refresh()
+            vm.refreshAfterReturn()
         } else {
             resumedOnce = true
         }
@@ -304,6 +308,8 @@ internal fun ChatListContent(
     }
     val drag = rememberChatDragState(actions::dropChat)
     var rootOrigin by remember { mutableStateOf(Offset.Zero) }
+    var searchFocused by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
 
     Box(Modifier.fillMaxSize().onGloballyPositioned { rootOrigin = it.positionInRoot() }) {
         Scaffold(
@@ -338,10 +344,20 @@ internal fun ChatListContent(
                     }
                 }
                 if (state.tab != HistoryTab.FOLDERS) {
-                    SearchField(state, onQuery = actions::onQuery)
+                    SearchField(state, onQuery = actions::onQuery, onFocus = { searchFocused = it })
                 }
-                if (state.tab == HistoryTab.CHATS && state.tags.isNotEmpty()) {
-                    TagFilterRow(state.tags, state.tagFilter, onSelect = actions::setTagFilter)
+                if (state.tab == HistoryTab.CHATS) {
+                    val chips = TagSuggest.chips(state.tags, state.query, searchFocused, state.tagFilter)
+                    TagRow(
+                        chips,
+                        onPick = { tag ->
+                            // The typed text was the search for the tag: the filter replaces it.
+                            actions.onQuery("")
+                            actions.setTagFilter(tag)
+                            focusManager.clearFocus()
+                        },
+                        onClear = { actions.setTagFilter(null) },
+                    )
                 }
                 state.error?.let { ErrorBanner(it, onDismiss = actions::dismissError, onRetry = actions::refresh) }
                 PullToRefreshBox(
@@ -482,7 +498,9 @@ private fun openShareSheet(context: Context, url: String, title: String) {
 }
 
 @Composable
-private fun SearchField(state: ChatListState, onQuery: (String) -> Unit) {
+private fun SearchField(state: ChatListState, onQuery: (String) -> Unit, onFocus: (Boolean) -> Unit) {
+    // A field that leaves the screen (folders tab) sends no focus change of its own.
+    DisposableEffect(Unit) { onDispose { onFocus(false) } }
     val clear: (@Composable () -> Unit)? = if (state.query.isNotEmpty()) {
         {
             IconButton(onClick = { onQuery("") }) {
@@ -501,34 +519,63 @@ private fun SearchField(state: ChatListState, onQuery: (String) -> Unit) {
             Text(stringResource(if (state.tab == HistoryTab.ARCHIVED) R.string.history_search_archived else R.string.chats_search))
         },
         singleLine = true,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .onFocusChanged { onFocus(it.isFocused) },
         shape = BrandShapes.square,
     )
 }
 
+/** The active tag filter (removable) and, while searching, matching tags ([TagSuggest]). */
 @Composable
-private fun TagFilterRow(tags: List<TagDto>, selected: TagDto?, onSelect: (TagDto?) -> Unit) {
+private fun TagRow(chips: TagChips, onPick: (TagDto) -> Unit, onClear: () -> Unit) {
+    val active = chips.active
+    if (active == null && chips.suggestions.isEmpty()) return
     LazyRow(
         contentPadding = PaddingValues(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        item(key = "tag-all") {
+        if (active != null) {
+            item(key = "tag-active") {
+                val label = TagSuggest.label(active)
+                FilterChip(
+                    selected = true,
+                    onClick = onClear,
+                    label = { Text(label, maxLines = 1) },
+                    trailingIcon = {
+                        Icon(
+                            Icons.Filled.Close,
+                            contentDescription = stringResource(R.string.history_tag_filter_remove, label),
+                        )
+                    },
+                    shape = BrandShapes.square,
+                )
+            }
+        }
+        items(chips.suggestions, key = { "tag-" + it.id }) { tag ->
             FilterChip(
-                selected = selected == null,
-                onClick = { onSelect(null) },
-                label = { Text(stringResource(R.string.history_tag_filter_all)) },
+                selected = false,
+                onClick = { onPick(tag) },
+                label = { Text(TagSuggest.label(tag), maxLines = 1) },
                 shape = BrandShapes.square,
             )
         }
-        items(tags, key = { "tag-" + it.id }) { tag ->
-            val isSelected = selected?.id == tag.id
-            FilterChip(
-                selected = isSelected,
-                onClick = { onSelect(if (isSelected) null else tag) },
-                label = { Text(tag.name.ifBlank { tag.id }, maxLines = 1) },
-                shape = BrandShapes.square,
-            )
+    }
+}
+
+/**
+ * Shows the top of the list once for every new [ListTop] token. The handled token is saved with
+ * the screen, so coming back without a new token keeps the position.
+ */
+@Composable
+private fun JumpToTop(listState: LazyListState, token: String) {
+    var handled by rememberSaveable { mutableStateOf(token) }
+    LaunchedEffect(token) {
+        if (token != handled) {
+            listState.scrollToItem(0)
+            handled = token
         }
     }
 }
@@ -561,6 +608,7 @@ private fun ChatsTab(
     onLoadMore: () -> Unit,
 ) {
     val listState = rememberLazyListState()
+    JumpToTop(listState, state.listTop)
     LoadMoreEffect(listState, state.chats.size, onLoadMore)
     val searching = state.searching
     val pinned = if (searching) emptyList() else state.pinned
@@ -622,6 +670,7 @@ private fun ArchivedTab(
     onLoadMore: () -> Unit,
 ) {
     val listState = rememberLazyListState()
+    JumpToTop(listState, state.listTop)
     LoadMoreEffect(listState, state.archived.size, onLoadMore)
     Box(Modifier.fillMaxSize()) {
         if (!state.refreshing && state.archived.isEmpty()) {
@@ -652,7 +701,9 @@ private fun FoldersTab(
 ) {
     val entries = remember(state.folders, state.expanded) { FolderTree.entries(state.folders, state.expanded) }
     val pinnedIds = remember(state.pinned) { state.pinned.map { it.id }.toSet() }
-    LazyColumn(modifier = Modifier.fillMaxSize()) {
+    val listState = rememberLazyListState()
+    JumpToTop(listState, state.listTop)
+    LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
         item(key = "new-folder") {
             ListItem(
                 modifier = Modifier.clickable { vm.askNewFolder(null) },

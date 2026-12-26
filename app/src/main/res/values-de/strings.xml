@@ -230,7 +230,7 @@
     <string name="history_tag_add">Tag hinzufügen</string>
     <string name="history_tag_remove">Tag %1$s entfernen</string>
     <string name="history_tag_suggestions">Deine anderen Tags</string>
-    <string name="history_tag_filter_all">Alle</string>
+    <string name="history_tag_filter_remove">Tag-Filter %1$s entfernen</string>
     <string name="history_share">Teilen</string>
     <string name="history_share_title">Chat teilen</string>
     <string name="history_share_intro">Ein Freigabelink zeigt den Chat so, wie er beim Teilen ist. Spätere Nachrichten erscheinen erst, wenn du ihn erneut teilst.</string>

@@ -37,4 +37,6 @@ data class ModelMeta(
     val capabilities: JsonElement? = null,
     /** Tools the model preselects in the chat input (web UI: model editor, "Tools"). */
     val toolIds: List<String>? = null,
+    /** Features the model preselects (web UI: model editor, "Default Features"): web_search, image_generation, code_interpreter. */
+    val defaultFeatureIds: List<String>? = null,
 )

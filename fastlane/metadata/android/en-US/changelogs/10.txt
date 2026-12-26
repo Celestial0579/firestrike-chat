@@ -1,0 +1,4 @@
+- The chat overview starts at the top with the newest chats again, also after coming back from a chat.
+- No more endless tag row: tags show only while searching, at most 8; an active filter stays as a chip.
+- In voice mode and via wake word web search is always on; the server decides whether to search.
+- The model's default features (such as web search) are preselected like on the web.

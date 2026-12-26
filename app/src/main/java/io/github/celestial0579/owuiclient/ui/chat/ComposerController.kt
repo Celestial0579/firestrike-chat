@@ -115,13 +115,36 @@ data class ComposerUiState(
 /** The "+" menu switch and the active chip above the input share this one switch. */
 internal fun ComposerUiState.withWebSearchToggled(): ComposerUiState = copy(webSearch = !webSearch)
 
-/** Switches the request carries: each only while still offered for the selected model. */
+/**
+ * The model's default features after a model change, merged like its default tools
+ * ([mergeToolDefaults]): defaults switch on, the user can switch them off for the chat.
+ */
+internal fun ComposerUiState.withFeatureDefaults(oldDefaults: List<String>, newDefaults: List<String>): ComposerUiState {
+    val current = listOfNotNull(
+        "web_search".takeIf { webSearch },
+        "image_generation".takeIf { imageGeneration },
+        "code_interpreter".takeIf { codeInterpreter },
+    )
+    val merged = mergeToolDefaults(current, oldDefaults, newDefaults)
+    return copy(
+        webSearch = "web_search" in merged,
+        imageGeneration = "image_generation" in merged,
+        codeInterpreter = "code_interpreter" in merged,
+    )
+}
+
+/**
+ * Switches the request carries: each only while still offered for the selected model. In voice
+ * mode (call, wake word, hands-free) web search is always asked for when offered: the server's
+ * filter decides whether a search is needed. The switch itself does not change.
+ */
 internal fun ComposerUiState.toOptions(
     webSearchOffered: Boolean,
     imageGenerationOffered: Boolean,
     codeInterpreterOffered: Boolean,
+    voice: Boolean = false,
 ): ComposerOptions = ComposerOptions(
-    webSearch = webSearch && webSearchOffered,
+    webSearch = (webSearch || voice) && webSearchOffered,
     toolIds = toolIds,
     imageGeneration = imageGeneration && imageGenerationOffered,
     codeInterpreter = codeInterpreter && codeInterpreterOffered,
@@ -164,6 +187,7 @@ class ComposerController(
 
     /** Defaults of the model the tool selection was last merged for ([onModel]). */
     private var modelDefaults: List<String> = emptyList()
+    private var featureDefaults: List<String> = emptyList()
     private var modelDefaultsFor: String? = null
 
     // The server's switches depend on the account: read again after sign-in or an account
@@ -210,12 +234,16 @@ class ComposerController(
         if (model?.id == modelDefaultsFor) return
         val next = modelToolIds(model)
         val old = modelDefaults
+        val nextFeatures = modelFeatureIds(model)
+        val oldFeatures = featureDefaults
         modelDefaults = next
+        featureDefaults = nextFeatures
         modelDefaultsFor = model?.id
         _state.update { s ->
             // Like the web UI: only defaults the user can select (once the tool list is known).
             val merged = mergeToolDefaults(s.toolIds, old, next)
             s.copy(toolIds = if (s.tools.isEmpty()) merged else merged.filter { id -> s.tools.any { it.id == id } })
+                .withFeatureDefaults(oldFeatures, nextFeatures)
         }
     }
 
@@ -301,11 +329,13 @@ class ComposerController(
     }
 
     /** What the next completion request carries (web search only if still offered for [model]). */
-    fun options(model: ModelDto?): ComposerOptions {
+    /** What the next request carries; [voice]: voice mode, web search on whenever offered. */
+    fun options(model: ModelDto?, voice: Boolean = false): ComposerOptions {
         return _state.value.toOptions(
             webSearchOffered = webSearchOffered(model),
             imageGenerationOffered = imageGenerationOffered(model),
             codeInterpreterOffered = codeInterpreterOffered(model),
+            voice = voice,
         )
     }
 

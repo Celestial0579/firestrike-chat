@@ -28,6 +28,7 @@ import io.github.celestial0579.owuiclient.data.repository.ShareMode
 import io.github.celestial0579.owuiclient.data.repository.ShareVisibility
 import io.github.celestial0579.owuiclient.ui.common.UiError
 import io.github.celestial0579.owuiclient.ui.common.toUiError
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
@@ -191,6 +192,8 @@ data class ChatListState(
     val viewedIds: Set<String> = emptySet(),
     /** Matching text of search hits, by chat id (only while [query] is not blank). */
     val snippets: Map<String, String> = emptyMap(),
+    /** Changes when the lists should show their top (newest chats) once, see [ListTop]. */
+    val listTop: String = "",
 ) {
     /** The chat list shows server search results instead of the plain list. */
     val searching: Boolean get() = query.isNotBlank() || tagFilter != null
@@ -213,15 +216,23 @@ class ChatListViewModel(private val c: AppContainer) : ViewModel(), ChatListActi
     /** Search text the snippets belong to; a new search starts over. */
     private var snippetKey: String? = null
     private var pickerJob: Job? = null
+    private val top = ListTop(UUID.randomUUID().toString())
 
     init {
-        refresh()
+        reload(ListJump.ALWAYS)
     }
 
     // ------------------------------------------------------------------ loading
 
-    override fun refresh() {
+    /** Pull to refresh and "retry": the list shows its newest chats afterwards. */
+    override fun refresh() = reload(ListJump.ALWAYS)
+
+    /** Back from a chat or the background: to the top only if new or changed chats lead the list. */
+    fun refreshAfterReturn() = reload(ListJump.IF_HEAD_CHANGED)
+
+    private fun reload(jump: ListJump) {
         loadJob?.cancel()
+        top.start(jump, _state.value)
         _state.update { it.copy(refreshing = true, loadingMore = false, error = null) }
         loadJob = viewModelScope.launch {
             try {
@@ -238,13 +249,19 @@ class ChatListViewModel(private val c: AppContainer) : ViewModel(), ChatListActi
                     }
                     tagsDeferred.await()
                 }
+                val token = top.finish(_state.value)
                 _state.update { st ->
-                    st.copy(refreshing = false, tags = tags?.sortedBy { t -> t.name.lowercase() } ?: st.tags)
+                    st.copy(
+                        refreshing = false,
+                        tags = tags?.sortedBy { t -> t.name.lowercase() } ?: st.tags,
+                        listTop = token ?: st.listTop,
+                    )
                 }
                 if (_state.value.tab == HistoryTab.FOLDERS) reloadExpandedFolders()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                top.failed()
                 _state.update { it.copy(refreshing = false, error = e.toUiError()) }
             }
         }
@@ -418,7 +435,7 @@ class ChatListViewModel(private val c: AppContainer) : ViewModel(), ChatListActi
         _state.update { it.copy(tab = tab, chats = emptyList(), archived = emptyList()) }
         page = 0
         archivedPage = 0
-        refresh()
+        reload(ListJump.ALWAYS)
     }
 
     /** Server search, debounced while typing. */
@@ -428,7 +445,7 @@ class ChatListViewModel(private val c: AppContainer) : ViewModel(), ChatListActi
         if (_state.value.tab == HistoryTab.FOLDERS) return
         searchJob = viewModelScope.launch {
             delay(SEARCH_DEBOUNCE_MS)
-            refresh()
+            reload(ListJump.ALWAYS)
         }
     }
 
@@ -436,7 +453,7 @@ class ChatListViewModel(private val c: AppContainer) : ViewModel(), ChatListActi
     override fun setTagFilter(tag: TagDto?) {
         searchJob?.cancel()
         _state.update { it.copy(tagFilter = tag, tab = HistoryTab.CHATS) }
-        refresh()
+        reload(ListJump.ALWAYS)
     }
 
     override fun dismissError() = _state.update { it.copy(error = null) }
@@ -578,7 +595,7 @@ class ChatListViewModel(private val c: AppContainer) : ViewModel(), ChatListActi
             try {
                 val id = c.chats.clone(item.id, title.trim().ifEmpty { null })
                 _state.update { it.copy(openChatId = id) }
-                refresh()
+                reload(ListJump.KEEP)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -606,7 +623,7 @@ class ChatListViewModel(private val c: AppContainer) : ViewModel(), ChatListActi
         viewModelScope.launch {
             try {
                 block()
-                refresh()
+                reload(ListJump.KEEP)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -658,7 +675,7 @@ class ChatListViewModel(private val c: AppContainer) : ViewModel(), ChatListActi
     /** Closing the tags dialog reloads the tag list (new or unused tags) and the filtered list. */
     fun closeTags() {
         _state.update { it.copy(tagEdit = null) }
-        refresh()
+        reload(ListJump.KEEP)
     }
 
     // ------------------------------------------------------------------ sharing
@@ -844,7 +861,7 @@ class ChatListViewModel(private val c: AppContainer) : ViewModel(), ChatListActi
 
     fun closeFolderShare() {
         _state.update { it.copy(folderShare = null, picker = it.picker?.takeIf { p -> p.target != PickerTarget.FOLDER_SHARE }) }
-        refresh()
+        reload(ListJump.KEEP)
     }
 
     // ------------------------------------------------------------------ people picker
@@ -935,7 +952,7 @@ class ChatListViewModel(private val c: AppContainer) : ViewModel(), ChatListActi
         settingsCall(fs.folder.id) { st ->
             c.folders.saveFolderSettings(st.folder.id, clean.takeIf { it != st.name }, settings)
             _state.update { it.copy(folderSettings = null) }
-            refresh()
+            reload(ListJump.KEEP)
             st
         }
     }

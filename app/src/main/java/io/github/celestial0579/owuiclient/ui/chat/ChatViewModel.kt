@@ -404,7 +404,7 @@ class ChatViewModel(
             done = false,
         )
         tree = tree.add(assistant)
-        val options = composer.options(model)
+        val options = composer.options(model, voice)
         stopRequested = false
         _state.update { it.copy(streaming = true, error = null, messages = visible()) }
 

@@ -16,6 +16,12 @@ import kotlinx.coroutines.launch
 fun modelToolIds(model: ModelDto?): List<String> =
     model?.info?.meta?.toolIds.orEmpty().filter { it.isNotBlank() }.distinct()
 
+/** Feature switches the model preselects, known ones only ([FEATURE_IDS]). */
+fun modelFeatureIds(model: ModelDto?): List<String> =
+    model?.info?.meta?.defaultFeatureIds.orEmpty().filter { it in FEATURE_IDS }.distinct()
+
+val FEATURE_IDS = listOf("web_search", "image_generation", "code_interpreter")
+
 /**
  * Tool selection after the model changed from one with [oldDefaults] to one with [newDefaults],
  * as the web UI does it (Chat.svelte setDefaults, preserveSelections): tools the user added stay,

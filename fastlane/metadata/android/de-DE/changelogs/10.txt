@@ -1,0 +1,4 @@
+- Die Chat-Übersicht startet wieder oben bei den neuesten Chats, auch nach der Rückkehr aus einem Chat.
+- Keine endlose Tag-Zeile mehr: Tags erscheinen nur beim Suchen, höchstens 8; ein aktiver Filter bleibt als Chip.
+- Im Sprachmodus und per Weckwort ist die Websuche immer an, der Server entscheidet ob gesucht wird.
+- Standard-Funktionen des Modells (z. B. Websuche) sind wie im Web vorausgewählt.

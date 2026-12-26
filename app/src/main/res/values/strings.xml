@@ -231,7 +231,7 @@
     <string name="history_tag_add">Add tag</string>
     <string name="history_tag_remove">Remove tag %1$s</string>
     <string name="history_tag_suggestions">Your other tags</string>
-    <string name="history_tag_filter_all">All</string>
+    <string name="history_tag_filter_remove">Remove tag filter %1$s</string>
     <string name="history_share">Share</string>
     <string name="history_share_title">Share chat</string>
     <string name="history_share_intro">A share link shows the chat as it is at the moment you share it. Later messages only appear after you share it again.</string>
