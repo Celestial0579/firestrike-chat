@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Talk to the server the user enters. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Dictation and call mode: audio goes only to the user's own server (see PRIVACY.md). -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Local "answer ready" notifications (no push service). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Short foreground service while an answer finishes after the app was left. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- Wake word (opt-in, off by default): listens on the phone in a microphone foreground service. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- Wake word: after a reboot only a "resume listening" notification is posted (no microphone). -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Wake word, optional: "display over other apps" lets a detection open voice mode from the
+         background. Asked only when the user switches this on in the settings; nothing is drawn. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
+    <!-- The microphone is optional: the app works without one. -->
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+
+    <!-- Device text-to-speech as fallback when the server has no voice (Android 11+). -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
+    <application
+        android:name=".OwuiApp"
+        android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:enableOnBackInvokedCallback="true"
+        android:fullBackupContent="@xml/backup_rules"
+        android:icon="@mipmap/fs_symbol"
+        android:label="@string/app_name"
+        android:localeConfig="@xml/locales_config"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:roundIcon="@mipmap/fs_symbol"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.OwuiClient"
+        tools:targetApi="33">
+
+        <!-- No WebView diagnostics or Safe Browsing lookups to Google (see PRIVACY.md). -->
+        <meta-data
+            android:name="android.webkit.WebView.MetricsOptOut"
+            android:value="true" />
+        <meta-data
+            android:name="android.webkit.WebView.EnableSafeBrowsing"
+            android:value="false" />
+        <!-- Android Auto: messaging through notifications only (no car library, no Play Services). -->
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Can be chosen as the device's assistant app (assistant gesture / button). -->
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VOICE_COMMAND" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name=".system.ReplyService"
+            android:exported="false"
+            android:foregroundServiceType="shortService" />
+
+        <!-- On-device wake word; started only from the visible app (Android 14 rules). -->
+        <service
+            android:name=".system.WakeWordService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+
+        <!-- System broadcasts reach non-exported receivers; only posts a notification. -->
+        <receiver
+            android:name=".system.WakeWordBootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- "Reply" and "Mark as read" of the answer notification (phone and Android Auto). -->
+        <receiver
+            android:name=".system.ReplyActionReceiver"
+            android:exported="false" />
+
+        <!-- Wake word on/off; listening starts only from the tap on the tile. -->
+        <service
+            android:name=".system.WakeWordTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_mic"
+            android:label="@string/tile_wakeword"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
+
+        <service
+            android:name=".system.VoiceTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_mic"
+            android:label="@string/tile_voice"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!-- Camera photos for attachments: the camera app writes into the app cache (no permission needed). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.attachments"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/attachment_paths" />
+        </provider>
+
+        <receiver
+            android:name=".system.VoiceWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_voice_info" />
+        </receiver>
+    </application>
+</manifest>

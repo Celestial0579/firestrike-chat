@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Only two folders of the app cache are shared: the camera folder (with the camera app, for one
+     photo) and the export folder (with the app picked in the share sheet, for one chat export). -->
+<paths>
+    <cache-path name="camera" path="camera/" />
+    <cache-path name="exports" path="exports/" />
+</paths>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <!-- Brand roles come from values/firestrike.xml (copied from firestrike-branding, never edited here). -->
+    <color name="window_background">@color/fs_hell_grund</color>
+</resources>

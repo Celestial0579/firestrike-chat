@@ -1,0 +1,59 @@
+---
+# Build, unit tests, store screenshots and lint in the same throwaway Docker container as a local
+# build (tools/docker-build). No secrets: release APK and AAB are built unsigned.
+name: Build
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build, test, lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout the repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Build in Docker
+        run: sh tools/docker-build/build.sh --memory 6144 --cpus 4 "$RUNNER_TEMP/out"
+
+      - name: Checksums of the APKs
+        if: always()
+        run: |
+          set -eu
+          if [ -d "$RUNNER_TEMP/out/apk" ]; then
+            (cd "$RUNNER_TEMP/out/apk" && sha256sum ./*.apk > SHA256SUMS && cat SHA256SUMS)
+          fi
+
+      - name: Upload APKs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apk
+          path: ${{ runner.temp }}/out/apk/
+          if-no-files-found: warn
+
+      - name: Upload reports and store screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reports
+          path: |
+            ${{ runner.temp }}/out/reports/
+            ${{ runner.temp }}/out/screenshots/
+          if-no-files-found: warn

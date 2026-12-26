@@ -1,0 +1,1 @@
+Genuine sources: Settings > About names where the app really comes from (Google Play and github.com/Celestial0579) and shows the signature (SHA-256) of the installed app to compare.

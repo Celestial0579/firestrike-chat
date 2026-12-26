@@ -1,0 +1,1 @@
+First release: sign-in (API key, password, SSO, login proxy), model picker, streaming chat with Markdown, chat list.

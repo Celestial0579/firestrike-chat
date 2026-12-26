@@ -1,0 +1,1 @@
+Wake word: if you turn it on, the app listens on the phone for a start phrase and then opens voice mode. Recognition runs only on the device; nothing is recorded or sent before the phrase. Off by default. Also a cleaner look with square controls, own icons in the attachment menu, and answer actions that no longer get cut off.

@@ -1,0 +1,35 @@
+Firestrike Chat
+Copyright 2026 The Firestrike Chat contributors
+
+This product is an unofficial client for Open WebUI. It is not affiliated with,
+endorsed by, or sponsored by the Open WebUI project. "Open WebUI" is used only to
+describe compatibility.
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+It includes third-party libraries under the Apache License, Version 2.0; see the
+"Third-party licenses" section of README.md.
+
+On-device wake word (sources, pins and checksums: third_party/WAKEWORD-SOURCES.md):
+
+- LiteRT (com.google.ai.edge.litert), Copyright Google LLC / The TensorFlow Authors,
+  Apache License, Version 2.0.
+- TensorFlow Lite microfrontend (app/src/main/cpp/microfrontend/tensorflow/...),
+  Copyright The TensorFlow Authors, Apache License, Version 2.0
+  (app/src/main/cpp/microfrontend/LICENSE).
+- KISS FFT (app/src/main/cpp/microfrontend/kissfft/), Copyright (c) 2003-2010
+  Mark Borgerding, BSD-3-Clause (app/src/main/cpp/microfrontend/kissfft/COPYING).
+- ESPHome micro_wake_word Model Collection (app/src/main/assets/wakeword/),
+  Copyright 2024-2026 Open Home Foundation, Apache License, Version 2.0.
+  "This product includes software and model files developed by the
+  Open Home Foundation (https://www.openhomefoundation.org/)."
+  Wake word names may refer to products, services or characters owned by third
+  parties; they only identify what a model detects. No affiliation or
+  endorsement is claimed, and no trademark rights are granted.
+- Parts of the wake word code are adapted from Ava (https://github.com/brownard/Ava),
+  Copyright brownard, Apache License, Version 2.0.
+
+Exception: the Firestrike launcher icon (app/src/main/res/drawable/fs_symbol_*.xml,
+app/src/main/res/mipmap-anydpi-v26/fs_symbol.xml) is Copyright 2026 Celestial0579,
+all rights reserved, and is not licensed under the Apache License. Its use is
+governed by MARKE.md in https://github.com/Celestial0579/firestrike-branding.
+Forks must replace it with their own icon.

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<lint>
+    <!-- Version freshness is managed manually via gradle/libs.versions.toml. -->
+    <issue id="GradleDependency" severity="ignore" />
+    <issue id="NewerVersionAvailable" severity="ignore" />
+    <issue id="AndroidGradlePluginVersion" severity="ignore" />
+    <!-- Translation parity is enforced by StringResourceParityTest (app_name is generated). -->
+    <issue id="MissingTranslation" severity="warning" />
+    <!-- Intentional: self-hosters may use private CAs and (after a warning) plain http. -->
+    <issue id="AcceptsUserCertificates" severity="ignore" />
+    <issue id="InsecureBaseConfiguration" severity="ignore" />
+    <!-- JavaScript is enabled only in the hardened login WebView. -->
+    <issue id="SetJavaScriptEnabled" severity="warning" />
+    <!-- Brand export copied verbatim from firestrike-branding (tools/branding/check.sh keeps it
+         identical): not every role is used yet, and the -v26 folder name is the export's own. -->
+    <issue id="UnusedResources">
+        <ignore path="src/main/res/values/firestrike.xml" />
+    </issue>
+    <!-- minSdk 26: the platform ExifInterface (stream constructor since API 24) is enough to read the
+         orientation of a photo before upload; the AndroidX copy would be an extra dependency. -->
+    <issue id="ExifInterface">
+        <ignore path="src/main/java/io/github/celestial0579/owuiclient/data/repository/AttachmentRepository.kt" />
+    </issue>
+    <issue id="ObsoleteSdkInt">
+        <ignore path="src/main/res/mipmap-anydpi-v26" />
+    </issue>
+</lint>

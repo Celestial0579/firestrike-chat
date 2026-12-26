@@ -1,0 +1,37 @@
+Firestrike Chat ist eine inoffizielle App für Android, mit der du Open-WebUI-Server nutzt, die du oder deine Organisation selbst betreiben. Die App ist nicht mit dem Open-WebUI-Projekt verbunden.
+
+Verbinden und anmelden
+- Verbindung zu jedem Open-WebUI-Server über seine Adresse (standardmäßig https; unverschlüsseltes http nur nach deutlicher Warnung)
+- Anmeldung mit API-Schlüssel, E-Mail und Passwort (auch LDAP und Zwei-Faktor-Codes) oder Single Sign-on
+- Funktioniert hinter Login-Proxys wie authentik, Authelia, oauth2-proxy oder Cloudflare Access
+
+Chatten
+- Modell wählen, gestreamte Antworten, stoppen, kopieren, neu erzeugen und bearbeiten
+- Live-Antworten wie in der Weboberfläche: Statuszeilen, Bilderzeugung, Code-Interpreter und Werkzeuge
+- Markdown mit kopierbaren Codeblöcken, Quellen und Bildern
+- Anhänge: Fotos, Kamera, Dateien, Sprachaufnahmen, Webseiten, Notizen, Wissen und frühere Chats
+- Websuche und Werkzeuge pro Chat ein- und ausschalten
+
+Ordnung
+- Chatliste mit Suche, Ordnern, Tags, Anheften, Archiv und ungelesen markieren
+- Teilen per Link oder mit Personen und Gruppen deines Servers, Klonen und Export
+- Deine Chats bleiben auf deinem Server und erscheinen wie gewohnt in der Weboberfläche
+
+Sprache
+- Diktat und Sprachmodus für freihändige Gespräche; Spracherkennung und Stimme kommen von deinem Server
+- Antworten vorlesen, Headset-Taste, Kachel und Widget für den Sprachmodus
+- Kann als Assistenz-App des Geräts gewählt werden
+- Optionales Weckwort: erkannt nur auf dem Handy, standardmäßig aus
+- Benachrichtigung, wenn eine Antwort fertig ist, mit Antworten direkt aus der Benachrichtigung, auch über Android Auto
+
+Datenschutz
+- Keine Analyse, keine Werbung, kein Tracking, keine Google-Dienste in der App
+- Daten werden nur mit dem eingegebenen Server ausgetauscht
+- Zugangsdaten werden verschlüsselt auf dem Gerät gespeichert
+
+Echte Quellen
+- Firestrike Chat gibt es nur bei Google Play (Entwickler Celestial0579) und auf github.com/Celestial0579/firestrike-chat. Jede andere Kopie stammt nicht vom Entwickler.
+- Prüfen: Unter Einstellungen > Über zeigt die App ihre Signatur (SHA-256); sie muss mit der Angabe an der Quelle übereinstimmen.
+
+Firestrike-Design mit Dunkelmodus, Deutsch und Englisch.
+Lizenz: Apache License 2.0.

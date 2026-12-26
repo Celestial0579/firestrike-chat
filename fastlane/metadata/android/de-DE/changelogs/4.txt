@@ -1,0 +1,1 @@
+Weckwort: Auf Wunsch hört die App auf dem Handy auf ein Startwort und öffnet dann den Sprachmodus. Die Erkennung läuft nur auf dem Gerät, vorher wird nichts aufgenommen oder gesendet. Standardmäßig aus. Dazu ein klareres Erscheinungsbild mit eckigen Bedienelementen, eigene Symbole im Anhang-Menü und Aktionen unter Antworten, die nicht mehr abgeschnitten werden.

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!--
+  Trust system CAs and user-installed CAs (self-hosters with a private CA).
+  Cleartext is permitted at the platform level only so that a user can opt in to a
+  plain-http LAN server after an explicit warning dialog; the app uses https by default
+  and refuses http URLs unless the user accepted that warning for the configured server.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

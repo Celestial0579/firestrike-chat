@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: Apache-2.0
+# Expected versions inside the build image. check-versions.sh compares the image against this
+# file and stops the image build on any difference, so a changed apt or SDK package can never
+# slip into a release unnoticed. A value of "-" means "not locked yet": the check only prints
+# the installed version (copy it from the build log into this file to lock it).
+# Format: <kind> <name> <version>
+# Locked 2026-12-22 from build v3 (image eclipse-temurin:17.0.16_8-jdk-noble@sha256:bbc95948...).
+apt unzip 6.0-28ubuntu4.1
+apt curl 8.5.0-2ubuntu10.17
+apt ca-certificates 20261130ubuntu0.24.04.1
+apt git 1:2.43.0-1ubuntu7.5
+apt python3 3.12.3-0ubuntu2.1
+sdk platforms/android-36 2
+sdk build-tools/36.0.0 36.0.0
+sdk cmdline-tools/latest 12.0
+# Wake word native build (added 2026-12-23, locked after build v9; the package path names the revision).
+sdk ndk/27.0.12077973 27.0.12077973
+sdk cmake/3.22.1 3.22.1

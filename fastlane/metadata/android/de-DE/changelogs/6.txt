@@ -1,0 +1,1 @@
+Echte Quellen: Unter Einstellungen > Über steht, wo es die App wirklich gibt (Google Play und github.com/Celestial0579), und die Signatur (SHA-256) der installierten App zum Vergleichen.

@@ -1,0 +1,6 @@
+- Web search no longer disappears from the menu after signing in again.
+- Tools the model sets on the server are preselected and can be deselected.
+- SSO: an API key is created only after a warning (it replaces an existing one).
+- When the server does not allow API keys a function, the app says so and offers to sign in without a key.
+- Source code link in Settings > About.
+- Source references in the text are small numbers; neighbouring duplicates shown once.

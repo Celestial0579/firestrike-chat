@@ -1,0 +1,37 @@
+Firestrike Chat is an unofficial Android app for Open WebUI servers that you or your organization run yourselves. The app is not affiliated with the Open WebUI project.
+
+Connect and sign in
+- Connects to any Open WebUI server by its address (https by default; plain http only after a clear warning)
+- Sign in with an API key, email and password (including LDAP and two-factor codes) or single sign-on
+- Works behind login proxies such as authentik, Authelia, oauth2-proxy or Cloudflare Access
+
+Chat
+- Pick a model, streamed answers, stop, copy, regenerate and edit
+- Live answers like in the web interface: status lines, image generation, code interpreter and tools
+- Markdown with copyable code blocks, sources and images
+- Attachments: photos, camera, files, audio recordings, web pages, notes, knowledge and earlier chats
+- Switch web search and tools on or off per chat
+
+Organize
+- Chat list with search, folders, tags, pinning, archive and mark as unread
+- Share by link or with people and groups of your server, clone and export
+- Your chats stay on your server and show up in the web interface as usual
+
+Voice
+- Dictation and voice mode for hands-free conversations; speech recognition and voice come from your server
+- Read answers aloud, headset button, tile and widget for voice mode
+- Can be chosen as the device's assistant app
+- Optional wake word: detected only on the phone, off by default
+- Notification when an answer is ready, with replies straight from the notification, also through Android Auto
+
+Privacy
+- No analytics, no ads, no tracking, no Google services in the app
+- Data is only exchanged with the server you enter
+- Credentials are stored encrypted on the device
+
+Genuine sources
+- Firestrike Chat comes only from Google Play (developer Celestial0579) and from github.com/Celestial0579/firestrike-chat. Any other copy is not from the developer.
+- To check: Settings > About shows the app's signature (SHA-256); it must match the one listed at the source.
+
+Firestrike design with dark mode, English and German.
+License: Apache License 2.0.

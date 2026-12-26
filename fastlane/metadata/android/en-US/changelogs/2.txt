@@ -1,0 +1,1 @@
+Voice: dictation and hold-to-talk, read answers aloud, hands-free voice mode. Start from the assistant gesture, quick settings tile, widget and app shortcuts. Notification when an answer finishes in the background.

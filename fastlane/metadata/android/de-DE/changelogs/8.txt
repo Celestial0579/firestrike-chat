@@ -1,0 +1,6 @@
+- Websuche verschwindet nach einer neuen Anmeldung nicht mehr aus dem Menü.
+- Werkzeuge, die das Modell auf dem Server vorgibt, sind vorausgewählt und abwählbar.
+- SSO: API-Schlüssel nur nach Warnung (er ersetzt einen vorhandenen).
+- Erlaubt der Server API-Schlüsseln eine Funktion nicht, sagt die App das und bietet die Anmeldung ohne Schlüssel an.
+- Link zum Quellcode unter Einstellungen > Über.
+- Quellenverweise im Text als kleine Nummern; gleiche Quellen nebeneinander nur einmal.
