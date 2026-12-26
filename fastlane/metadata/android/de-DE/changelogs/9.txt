@@ -1,0 +1,2 @@
+- Vorlesen und Sprachmodus lesen Quellenverweise wie [1] und eine Quellenliste am Ende nicht mehr mit.
+- Ein Satz mit Quellenverweis direkt nach dem Punkt wird wieder einzeln vorgelesen, die Stimme setzt früher ein.

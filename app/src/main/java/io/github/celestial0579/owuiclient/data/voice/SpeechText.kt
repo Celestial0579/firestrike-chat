@@ -41,10 +41,66 @@ object SpeechText {
     private val spaces = Regex("[ \\t]+")
     private val blankLines = Regex("\\n{3,}")
 
+    // Source references are never spoken: [1], [1, 2], [1#3], [1](url), [^1], the bracket form
+    // U+3010 1 U+2020 source U+3011, each with the space (also no-break space or word joiner) before it.
+    private const val REF_NUMBER = "\\d{1,3}(?:#\\d+)?"
+    private const val REF_ONE = "(?:(?<!!)\\[\\d{1,3}]\\([^)\\n]*\\)" +
+        "|\\[\\^[^\\]\\s]{1,20}]" +
+        "|\\u3010[^\\u3011\\n]{0,80}\\u3011" +
+        "|\\[$REF_NUMBER(?:\\s*,\\s*$REF_NUMBER)*](?!\\())"
+    private val refRun = Regex("(?:[ \\t\\u00A0\\u2060]*$REF_ONE)+")
+
+    /** References directly at [start], without space before; used by the chunker after a sentence end. */
+    internal val refAtStart = Regex("(?:$REF_ONE)+")
+
+    /** The beginning of a reference whose end has not been streamed yet. */
+    internal val partialRef = Regex("(?:\\[\\^?[^\\]\\s]{0,20}|\\[[\\d#,\\s]{0,40}|\\[\\d{1,3}]\\([^)\\n]*|\\u3010[^\\u3011\\n]{0,80})")
+
+    /** Footnote and link definitions ("[^1]: ...", "[1]: https://..."): whole line. */
+    private val refDefinition = Regex("(?m)^[ \\t]{0,3}\\[\\^?[^\\]\\n]{1,40}]:.*$")
+
+    /** "Quellen:", "**Sources**", "## References" alone on a line. */
+    private val sourcesHeader = Regex(
+        "\\s{0,3}(?:#{1,6}\\s*)?(?:\\*\\*|__)?\\s*(?:Quellen|Quelle|Quellenangaben|Sources|Source|References|Referenzen|Belege)\\s*(?:\\*\\*|__)?\\s*:?\\s*(?:\\*\\*|__)?\\s*",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** A line of a source list: starts with a reference, a link or an address. */
+    private val sourceLine = Regex("^\\s*(?:[-*+]|\\d{1,3}[.)])?\\s*(?:\\[\\^?$REF_NUMBER]|\\u3010|\\[[^\\]\\n]+]\\([^)]*\\)|<?https?://)")
+
+    fun isSourcesHeader(line: String): Boolean = sourcesHeader.matches(line)
+
+    /** Drops a source list at the end: a header line followed only by source lines (or nothing). */
+    internal fun dropSourceBlock(s: String): String {
+        val lines = s.split('\n')
+        for (i in lines.indices) {
+            if (!isSourcesHeader(lines[i])) continue
+            val rest = lines.drop(i + 1).filter { it.isNotBlank() }
+            if (rest.all { sourceLine.containsMatchIn(it) }) return lines.take(i).joinToString("\n")
+        }
+        return s
+    }
+
+    /** Removes references outside inline code (`list[1]` stays). */
+    internal fun stripRefs(s: String): String {
+        val out = StringBuilder(s.length)
+        var last = 0
+        for (m in inlineCode.findAll(s)) {
+            out.append(refRun.replace(s.substring(last, m.range.first), ""))
+            out.append(m.value)
+            last = m.range.last + 1
+        }
+        out.append(refRun.replace(s.substring(last), ""))
+        return out.toString()
+    }
+
     fun clean(markdown: String): String {
         var s = markdown.replace("\r", "")
         s = thinkBlock.replace(s, " ")
         s = fencedCode.replace(s, "\n")
+        s = dropSourceBlock(s)
+        s = refDefinition.replace(s, "")
+        s = stripRefs(s)
         s = image.replace(s, " ")
         s = link.replace(s) { it.groupValues[1] }
         s = inlineCode.replace(s) { it.groupValues[1] }
@@ -129,6 +185,10 @@ class SentenceChunker(private val mode: SplitMode, private val minLength: Int = 
                 continue
             }
             val ch = text[i]
+            if (ch == '\n' && SpeechText.isSourcesHeader(text.substring(text.lastIndexOf('\n', i - 1) + 1, i))) {
+                // A source list may follow: hold the rest until the end, clean() drops the list.
+                return null
+            }
             if (ch == '\n' && i + 1 < text.length && text[i + 1] == '\n') return i + 2
             if (mode == SplitMode.PUNCTUATION) {
                 if (ch == '\n' && i > 0 && text[i - 1] != '\n') {
@@ -139,7 +199,14 @@ class SentenceChunker(private val mode: SplitMode, private val minLength: Int = 
                     // Swallow closing quotes/brackets and repeated marks ("?!", "...").
                     var j = i + 1
                     while (j < text.length && (text[j] in ENDINGS || text[j] in CLOSERS)) j++
-                    if (j >= text.length) return null // maybe more punctuation follows
+                    // "Satz.[1] Weiter": references right after the sentence end belong to it.
+                    val ref = SpeechText.refAtStart.find(text, j)
+                    if (ref != null && ref.range.first == j) j = ref.range.last + 1
+                    if (j >= text.length) return null // maybe more punctuation or a reference follows
+                    if (text[j] == '[' || text[j] == '\u3010') {
+                        val tail = text.substring(j)
+                        if (SpeechText.partialRef.matches(tail)) return null // reference still streaming
+                    }
                     val next = text[j]
                     if ((next == ' ' || next == '\n') && !isAbbreviation(text, i) && !isNumber(text, i)) {
                         return j + 1

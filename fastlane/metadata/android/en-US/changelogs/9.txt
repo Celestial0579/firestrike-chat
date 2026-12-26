@@ -1,0 +1,2 @@
+- Read aloud and voice mode no longer speak source references like [1] or a source list at the end.
+- A sentence with a reference right after the full stop is spoken on its own again, so the voice starts sooner.
