@@ -5,6 +5,7 @@ import io.github.celestial0579.owuiclient.data.api.OwuiApi
 import io.github.celestial0579.owuiclient.data.api.str
 import io.github.celestial0579.owuiclient.data.auth.ProxyHandler
 import io.github.celestial0579.owuiclient.data.chat.AttachmentPayload
+import io.github.celestial0579.owuiclient.data.voice.VoiceNote
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -21,6 +22,10 @@ class AttachmentSourceRepository(
         proxy.run { api.searchNotes(query, 1) }.items
             .filter { !it.str("id").isNullOrBlank() }
             .sortedByDescending { it.updatedAt() }
+
+    /** Saves [text] as a new private note (voice mode); returns its id. */
+    suspend fun createNote(text: String): String? =
+        proxy.run { api.createNote(VoiceNote.body(text)) }.str("id")
 
     /** Chats matching [query] (first page), without the chat that is open ([excludeId]). */
     suspend fun chats(query: String, excludeId: String?): List<JsonObject> =

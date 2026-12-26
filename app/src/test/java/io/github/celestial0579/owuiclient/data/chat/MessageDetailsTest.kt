@@ -3,6 +3,7 @@ package io.github.celestial0579.owuiclient.data.chat
 
 import io.github.celestial0579.owuiclient.data.api.OwuiJson
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -201,5 +202,80 @@ class MessageDetailsTest {
         assertEquals("tool_calls", attrs["type"])
         assertEquals("x", attrs["name"])
         assertEquals("\"a <b> &amp;\"", attrs["arguments"])
+    }
+
+    // ---- the answer text is never lost (Tim 1226: last paragraph missing in a screenshot)
+
+    private val p1 = "Im Material finde ich keine Testberichte zu dieser Marke [11]."
+    private val p2 = "Allgemein gilt: Antitranspirantien helfen bei starkem Schwitzen [17]."
+    private val p3 = "Soll ich dir lieber die Testsieger nennen?"
+
+    private fun stored(content: String, outputText: String, extraItems: String = ""): ChatMessage = message(
+        """{"id":"a1","role":"assistant","done":true,"content":${JsonPrimitive(content)},
+           "output":[$extraItems{"type":"message","id":"m1","status":"completed","role":"assistant",
+             "content":[{"type":"output_text","text":${JsonPrimitive(outputText)}}]}]}""",
+    )
+
+    /** What the app shows of an answer: every text block, whitespace ignored. */
+    private fun shownKey(m: ChatMessage): String = MessageDetails.answerText(m).filterNot { it.isWhitespace() }
+
+    private fun serverKey(content: String): String = content.filterNot { it.isWhitespace() }
+
+    @Test
+    fun shownTextEqualsServerTextWhenOutputMatches() {
+        val full = "$p1\n$p2\n$p3"
+        val m = stored(full, full)
+        assertEquals(serverKey(full), shownKey(m))
+        assertEquals(listOf(DetailBlock.Text(full)), MessageDetails.blocks(m))
+    }
+
+    @Test
+    fun missingLastParagraphIsShownFromContent() {
+        val m = stored("$p1\n$p2\n$p3", "$p1\n$p2")
+        assertEquals(serverKey("$p1\n$p2\n$p3"), shownKey(m))
+        assertEquals(listOf(DetailBlock.Text("$p1\n$p2"), DetailBlock.Text(p3)), MessageDetails.blocks(m))
+    }
+
+    @Test
+    fun differentOutputTextIsReplacedButReasoningStays() {
+        val reasoning = """{"type":"reasoning","id":"r1","status":"completed","content":[{"type":"output_text","text":"thinking"}],"duration":2},"""
+        val m = stored("$p1\n$p2\n$p3", "something else", reasoning)
+        val blocks = MessageDetails.blocks(m)
+        assertEquals(DetailBlock.Reasoning("thinking", done = true, durationSeconds = 2), blocks.first())
+        assertEquals(serverKey("$p1\n$p2\n$p3"), shownKey(m))
+        assertEquals(1, blocks.count { it is DetailBlock.Text })
+    }
+
+    @Test
+    fun outputWithMoreThanContentStaysAsIs() {
+        // Live answers: content is the joined output text; nothing missing, nothing doubled.
+        val m = stored("$p1$p2", "$p1\n\n$p2")
+        assertEquals(listOf(DetailBlock.Text("$p1\n\n$p2")), MessageDetails.blocks(m))
+        // Stored content behind the output (still being written): the longer output stays.
+        assertEquals(listOf(DetailBlock.Text("$p1\n$p2")), MessageDetails.blocks(stored(p1, "$p1\n$p2")))
+        val empty = stored("", "$p1\n$p2")
+        assertEquals(serverKey("$p1\n$p2"), shownKey(empty))
+    }
+
+    @Test
+    fun serverJoinsMessageItemsWithNewline() {
+        // Open WebUI 0.14 get_output_text: message items joined with "\n" (two items, one answer).
+        val two = """{"type":"message","id":"m0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"$p1"}]},"""
+        val m = stored("$p1\n$p2", p2, two)
+        assertEquals(listOf(DetailBlock.Text(p1), DetailBlock.Text(p2)), MessageDetails.blocks(m))
+        assertEquals(serverKey("$p1\n$p2"), shownKey(m))
+    }
+
+    @Test
+    fun hiddenItemTextStaysHidden() {
+        val hidden = """{"type":"message","id":"m0","hidden":true,"content":[{"type":"output_text","text":"secret"}]},"""
+        val m = stored("secret\n$p1\n$p2", "$p1\n$p2", hidden)
+        assertEquals(listOf(DetailBlock.Text("$p1\n$p2")), MessageDetails.blocks(m))
+    }
+
+    @Test
+    fun copyAndReadAloudGetTheWholeAnswer() {
+        val m = stored("$p1\n$p2\n$p3", "$p1\n$p2")
+        assertTrue(MessageDetails.answerText(m).endsWith(p3))
     }
 }

@@ -52,6 +52,33 @@ class AttachmentSourcesApiTest {
         MockResponse().setResponseCode(code).setHeader("Content-Type", "application/json").setBody(body)
 
     @Test
+    fun voiceNoteIsCreatedPrivateLikeTheWebImport() = runTest {
+        server.enqueue(json("{\"id\":\"n9\",\"title\":\"Milch kaufen\"}"))
+        assertEquals("n9", repo.createNote("Milch kaufen <bio>"))
+        val req = server.takeRequest()
+        assertEquals("POST", req.method)
+        assertEquals("/api/v1/notes/create", req.path)
+        val body = OwuiJson.parseToJsonElement(req.body.readUtf8()) as JsonObject
+        assertEquals("\"Milch kaufen <bio>\"", body["title"].toString())
+        val content = (body["data"] as JsonObject)["content"] as JsonObject
+        assertEquals("\"Milch kaufen <bio>\"", content["md"].toString())
+        assertEquals("\"<p>Milch kaufen &lt;bio&gt;</p>\"", content["html"].toString())
+        assertEquals("[]", body["access_grants"].toString())
+        assertEquals(setOf("title", "data", "meta", "access_grants"), body.keys)
+    }
+
+    @Test
+    fun voiceNoteRefusedByTheServerIsAnError() = runTest {
+        server.enqueue(json("{\"detail\":\"forbidden\"}", code = 403))
+        try {
+            repo.createNote("x")
+            fail("expected 403")
+        } catch (e: ApiException.Http) {
+            assertEquals(403, e.code)
+        }
+    }
+
+    @Test
     fun notesAreSearchedLikeTheLibraryPickerAndSortedNewestFirst() = runTest {
         server.enqueue(
             json(

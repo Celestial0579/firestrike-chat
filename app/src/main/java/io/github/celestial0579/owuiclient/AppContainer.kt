@@ -94,9 +94,44 @@ class AppContainer(context: Context) {
     // Stage 2: voice, entry points and notifications.
     val voice: VoiceRepository by lazy { VoiceRepository(api, proxy, appContext.cacheDir) }
     val recorder: VoiceRecorder by lazy { VoiceRecorder(appContext) }
-    val audioPlayer: AudioPlayer by lazy { AudioPlayer(appContext) }
-    val deviceTts: DeviceTts by lazy { DeviceTts(appContext) }
+    val audioPlayer: AudioPlayer by lazy { AudioPlayer(appContext) { settings.current.voiceSpeed } }
+    val deviceTts: DeviceTts by lazy { DeviceTts(appContext) { settings.current.voiceSpeed } }
     val appState = AppState()
+
+    /** A text of the app in the phone's language (for spoken hints outside a screen). */
+    fun text(id: Int, vararg args: Any): String = appContext.getString(id, *args)
+
+    fun plural(id: Int, count: Int): String = appContext.resources.getQuantityString(id, count, count)
+
+    /**
+     * Sets a timer in the phone's clock app (voice mode, "Timer 10 Minuten"); false without a
+     * clock app that takes it. Only while the app is on screen: Android blocks it from the
+     * background.
+     */
+    fun setTimer(seconds: Int, label: String): Boolean {
+        val intent = android.content.Intent(android.provider.AlarmClock.ACTION_SET_TIMER)
+            .putExtra(android.provider.AlarmClock.EXTRA_LENGTH, seconds)
+            .putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, label)
+            .putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, true)
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        return try {
+            appContext.startActivity(intent)
+            true
+        } catch (e: android.content.ActivityNotFoundException) {
+            false
+        } catch (e: SecurityException) {
+            false
+        }
+    }
+
+    /** Media volume one step up or down ("lauter" / "leiser" in voice mode); Android shows its slider. */
+    fun adjustVolume(up: Boolean) {
+        appContext.getSystemService(android.media.AudioManager::class.java)?.adjustStreamVolume(
+            android.media.AudioManager.STREAM_MUSIC,
+            if (up) android.media.AudioManager.ADJUST_RAISE else android.media.AudioManager.ADJUST_LOWER,
+            android.media.AudioManager.FLAG_SHOW_UI,
+        )
+    }
     val launches = LaunchRequests()
     val notifier = ReplyNotifier(appContext)
 

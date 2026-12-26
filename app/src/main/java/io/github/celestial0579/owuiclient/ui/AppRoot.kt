@@ -111,6 +111,7 @@ fun AppRoot() {
             LaunchRequest.Voice -> nav.navigate(Routes.chat(null, call = true))
             LaunchRequest.NewChat -> nav.navigate(Routes.chat(null))
             is LaunchRequest.OpenChat -> nav.navigate(Routes.chat(request.id))
+            is LaunchRequest.VoiceInChat -> nav.navigate(Routes.chat(request.id, call = true))
             LaunchRequest.Settings -> nav.navigate(Routes.SETTINGS) { launchSingleTop = true }
         }
     }

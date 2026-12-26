@@ -9,6 +9,8 @@ import io.github.celestial0579.owuiclient.data.auth.AuthKind
 import io.github.celestial0579.owuiclient.data.dto.VoiceDto
 import io.github.celestial0579.owuiclient.ui.common.UiError
 import io.github.celestial0579.owuiclient.ui.common.toUiError
+import io.github.celestial0579.owuiclient.data.dto.ModelDto
+import io.github.celestial0579.owuiclient.system.LockLevel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,6 +39,8 @@ data class SettingsState(
     // ---- voice and notifications (stage 2)
     val voiceAutoSend: Boolean = false,
     val readAloud: Boolean = false,
+    val voiceSearchCue: Boolean = true,
+    val headsetStart: Boolean = false,
     val notifyReplies: Boolean = true,
     val ttsVoice: String? = null,
     val voices: List<VoiceDto> = emptyList(),
@@ -55,6 +59,14 @@ data class SettingsState(
     val wakeWordOpenFromBackground: Boolean = false,
     /** Explains the "display over other apps" permission before Android's settings open. */
     val showOverlayExplain: Boolean = false,
+    /** What voice mode may do on the locked phone ([LockLevel]). */
+    val lockScreenLevel: LockLevel = LockLevel.DEFAULT,
+    val showLockLevelPicker: Boolean = false,
+    /** Model on the locked phone; null = the last used one. */
+    val lockScreenModelId: String? = null,
+    /** Models to choose from (loaded with the screen; empty when the server is not reachable). */
+    val lockModels: List<ModelDto> = emptyList(),
+    val showLockModelPicker: Boolean = false,
     // ---- server-managed chats
     val serverManaged: Boolean = true,
     /** The server offers server-managed chats; null while unknown. */
@@ -81,11 +93,15 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel(), SettingsActi
                     it.copy(
                         voiceAutoSend = st.voiceAutoSend,
                         readAloud = st.readAloud,
+                        voiceSearchCue = st.voiceSearchCue,
+                        headsetStart = st.headsetStart,
                         notifyReplies = st.notifyReplies,
                         ttsVoice = st.ttsVoice,
                         wakeWordEnabled = st.wakeWordEnabled,
                         wakeWordId = c.wakeWord.selectedModel()?.id,
                         wakeWordOpenFromBackground = st.wakeWordOpenFromBackground && c.wakeWord.canDrawOverlays(),
+                        lockScreenLevel = LockLevel.of(st.lockScreenLevel),
+                        lockScreenModelId = st.lockScreenModelId,
                         serverManaged = st.serverManaged,
                     )
                 }
@@ -94,6 +110,16 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel(), SettingsActi
         viewModelScope.launch {
             val supported = c.live.supported()
             _state.update { it.copy(serverManagedSupported = supported) }
+        }
+        viewModelScope.launch {
+            try {
+                val models = c.chats.models()
+                _state.update { it.copy(lockModels = models) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // without the list only "last used model" can be chosen
+            }
         }
         viewModelScope.launch {
             try {
@@ -144,6 +170,14 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel(), SettingsActi
 
     override fun setVoiceAutoSend(value: Boolean) {
         viewModelScope.launch { c.settings.setVoiceAutoSend(value) }
+    }
+
+    override fun setHeadsetStart(value: Boolean) {
+        viewModelScope.launch { c.settings.setHeadsetStart(value) }
+    }
+
+    override fun setVoiceSearchCue(value: Boolean) {
+        viewModelScope.launch { c.settings.setVoiceSearchCue(value) }
     }
 
     override fun setReadAloud(value: Boolean) {
@@ -208,6 +242,22 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel(), SettingsActi
     }
 
     fun showOverlayExplain(show: Boolean) = _state.update { it.copy(showOverlayExplain = show) }
+
+    override fun showLockLevelPicker(show: Boolean) = _state.update { it.copy(showLockLevelPicker = show) }
+
+    override fun showLockModelPicker(show: Boolean) = _state.update { it.copy(showLockModelPicker = show) }
+
+    /** Sets the model on the locked phone; only after the device check passed (see SettingsScreen). */
+    fun setLockScreenModel(id: String?) {
+        _state.update { it.copy(showLockModelPicker = false) }
+        viewModelScope.launch { c.settings.setLockScreenModel(id) }
+    }
+
+    /** Sets the level; a higher one only after the device check passed (see SettingsScreen). */
+    fun setLockScreenLevel(level: LockLevel) {
+        _state.update { it.copy(showLockLevelPicker = false) }
+        viewModelScope.launch { c.settings.setLockScreenLevel(level.value) }
+    }
 
     /** Back from Android's "display over other apps" screen (or it could not be opened). */
     fun onOverlaySettingsClosed() {

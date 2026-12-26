@@ -18,6 +18,14 @@
     <!-- Wake word, optional: "display over other apps" lets a detection open voice mode from the
          background. Asked only when the user switches this on in the settings; nothing is drawn. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Wake word on the locked phone: keeps the CPU awake while an answer is fetched and spoken
+         with the screen off (released when voice mode ends, at most 15 minutes). -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Raising what voice mode may do on the locked phone asks for the phone's own unlock
+         check (fingerprint or PIN) first. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- "Timer 10 Minuten" in voice mode: the clock app sets the timer (normal permission, no dialog). -->
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
 
     <!-- The microphone is optional: the app works without one. -->
     <uses-feature android:name="android.hardware.microphone" android:required="false" />

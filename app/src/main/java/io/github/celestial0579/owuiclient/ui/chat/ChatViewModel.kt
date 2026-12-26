@@ -27,7 +27,16 @@ import io.github.celestial0579.owuiclient.data.chat.MessageFeedback
 import io.github.celestial0579.owuiclient.data.dto.ModelDto
 import io.github.celestial0579.owuiclient.data.socket.ChatSocketEvent
 import io.github.celestial0579.owuiclient.data.sse.ChatStreamEvent
+import io.github.celestial0579.owuiclient.data.voice.SearchCue
+import io.github.celestial0579.owuiclient.data.voice.ChatByName
+import io.github.celestial0579.owuiclient.data.voice.LastChat
+import io.github.celestial0579.owuiclient.data.voice.TimerRequest
+import io.github.celestial0579.owuiclient.data.voice.VoiceNote
+import io.github.celestial0579.owuiclient.data.voice.VoiceCommand
+import io.github.celestial0579.owuiclient.data.voice.VoiceCommands
+import io.github.celestial0579.owuiclient.data.voice.VoiceSpeed
 import io.github.celestial0579.owuiclient.data.voice.SentenceChunker
+import io.github.celestial0579.owuiclient.data.voice.SpokenPrefix
 import io.github.celestial0579.owuiclient.data.voice.SilenceDetector
 import io.github.celestial0579.owuiclient.data.voice.SpeechQueue
 import io.github.celestial0579.owuiclient.data.voice.Speaker
@@ -36,8 +45,11 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import io.github.celestial0579.owuiclient.ui.common.UiError
 import io.github.celestial0579.owuiclient.ui.common.toUiError
+import io.github.celestial0579.owuiclient.system.CueTone
+import io.github.celestial0579.owuiclient.system.LaunchRequest
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
@@ -228,6 +240,12 @@ class ChatViewModel(
         }
         // Server-managed chats: events of this chat (own answers, other devices, questions).
         viewModelScope.launch { c.live.events.collect { onLiveEvent(it) } }
+        viewModelScope.launch {
+            c.audioPlayer.interrupted.collect { lost ->
+                val phase = _state.value.call?.phase
+                if (lost && (phase == CallPhase.THINKING || phase == CallPhase.SPEAKING)) onAudioInterrupted()
+            }
+        }
         viewModelScope.launch {
             val rating = c.attachments.config().features?.enableMessageRating != false
             _state.update { it.copy(ratingEnabled = rating) }
@@ -497,6 +515,8 @@ class ChatViewModel(
         replyDone: () -> Unit,
     ): Unit = coroutineScope {
         val chunker = if (speak) SentenceChunker(splitMode()) else null
+        val cue = newSearchCue(voice)
+        val cueJob = cue?.let { watchSilence(it) }
         // Collects text and reasoning; for "continue" it appends to the stored answer.
         val existing = tree.messages[assistant.id]
         val answer = AnswerOutput(
@@ -518,6 +538,7 @@ class ChatViewModel(
                             answer.onReasoning(event.reasoning)
                             answer.onContent(event.content)
                             if (event.content.isNotEmpty()) {
+                                cue?.onContent(event.content)
                                 chunker?.feed(event.content)?.let { pieces -> speakPieces(pieces, assistant.id) }
                             }
                             tree = tree.update(assistant.id) {
@@ -552,6 +573,7 @@ class ChatViewModel(
             cancelled = true
         }
         if (job.isCancelled) cancelled = true
+        cueJob?.cancel()
         streamJob = null
         // The rest of the answer is spoken before "streaming" ends, so that call mode waits for it.
         if (chunker != null && !cancelled && failure == null) speakPieces(chunker.finish(), assistant.id)
@@ -618,11 +640,13 @@ class ChatViewModel(
         sessionId: String,
     ): Unit = coroutineScope {
         val chunker = if (speak) SentenceChunker(splitMode()) else null
+        val cue = newSearchCue(voice)
+        val cueJob = cue?.let { watchSilence(it) }
         val turn = LiveTurn(assistant.id, chatId)
         liveTurn = turn
         val isNew = chatId == null
-        // A continued answer is read aloud from where it was.
-        var spoken = if (continuing) assistant.content.length else 0
+        // A continued answer is read aloud from where it was (visible characters, see SpokenPrefix).
+        var spoken = if (continuing) MessageDetails.answerText(assistant) else ""
         var started = false
         var failure: Exception? = null
         val extras = AttachmentPayload.requestExtras(tree, upToId, options, legacyFunctionCalling = false)
@@ -656,10 +680,18 @@ class ChatViewModel(
                         }
                     }
                     tree = tree.update(assistant.id) { LiveMessage.apply(it, event.type, event.data) }
+                    if (cue != null) {
+                        if (event.type == "status") cue.onStatus(event.data as? JsonObject)?.let(::giveCue)
+                        cue.onContent(tree.messages[assistant.id]?.content.orEmpty())
+                    }
                     if (chunker != null) {
-                        val text = tree.messages[assistant.id]?.content.orEmpty()
-                        if (text.length > spoken) speakPieces(chunker.feed(text.substring(spoken)), assistant.id)
-                        spoken = text.length
+                        // Visible answer only (no hidden items, no reasoning), like the screen shows it.
+                        val text = tree.messages[assistant.id]?.let { MessageDetails.answerText(it) }.orEmpty()
+                        val rest = SpokenPrefix.rest(spoken, text)
+                        if (rest.isNotBlank()) {
+                            speakPieces(chunker.feed(rest), assistant.id)
+                            spoken = text
+                        }
                     }
                     _state.update { it.copy(messages = visible()) }
                     if (LiveMessage.isFinal(event.type, event.data)) break
@@ -678,6 +710,7 @@ class ChatViewModel(
             job.cancel()
         }
         val cancelled = job.isCancelled
+        cueJob?.cancel()
         streamJob = null
         liveTurn = null
         if (chunker != null && !cancelled && failure == null) speakPieces(chunker.finish(), assistant.id)
@@ -806,6 +839,9 @@ class ChatViewModel(
         }
     }
 
+    /** Last `sequence` per answer written elsewhere (skips repeated events). */
+    private val remoteSequences = HashMap<String, Long>()
+
     /** Live update of an answer written elsewhere (another device or browser tab). */
     private fun onRemoteMessageEvent(event: ChatSocketEvent) {
         val messageId = event.messageId ?: return
@@ -813,6 +849,15 @@ class ChatViewModel(
         if (tree.messages[messageId] == null) {
             scheduleReload()
             return
+        }
+        // Repeated streamed events (reconnect, replay) are skipped like in the own answer.
+        if (event.type in LiveMessage.COMPLETION_TYPES) {
+            val sequence = LiveMessage.sequence(event.data)
+            if (sequence != null) {
+                val last = remoteSequences[messageId]
+                if (last != null && sequence <= last) return
+                remoteSequences[messageId] = sequence
+            }
         }
         tree = tree.update(messageId) { LiveMessage.apply(it, event.type, event.data) }
         val final = LiveMessage.isFinal(event.type, event.data)
@@ -822,7 +867,10 @@ class ChatViewModel(
                 remoteActive = if (final) it.remoteActive - messageId else it.remoteActive + messageId,
             )
         }
-        if (final) scheduleReload()
+        if (final) {
+            remoteSequences.remove(messageId) // a later regeneration counts from 1 again
+            scheduleReload()
+        }
     }
 
     private fun applyTitle(event: ChatSocketEvent) {
@@ -882,12 +930,97 @@ class ChatViewModel(
                 ),
             )
         }
+        // In voice mode the question is read out and answered by voice (0.6.0).
+        val asked = _state.value.interaction
+        if (_state.value.call != null && asked != null) {
+            interactionVoice?.cancel()
+            interactionVoice = viewModelScope.launch { answerByVoice(asked, ack) }
+        }
+    }
+
+    private var interactionVoice: Job? = null
+
+    /**
+     * Reads the server's question and listens for the answer. Only an explicit spoken "ja"
+     * approves; anything else, also unclear speech or silence, is "no". A spoken text input is
+     * read back and sent only after a "ja". Tapping the dialog still works and ends this.
+     */
+    private suspend fun answerByVoice(asked: LiveInteraction, ack: (JsonElement) -> Unit) {
+        speech.stop()
+        say(InteractionSpeech.question(asked, c.text(R.string.voice_ask_tool), c.text(if (asked.input) R.string.voice_ask_input else R.string.voice_ask_yes_no)))
+        if (interactionAck !== ack) return
+        val heard = listenOnce()
+        if (interactionAck !== ack) return
+        if (!asked.input) {
+            val yes = heard != null && VoiceCommands.isYes(heard)
+            answerInteraction(yes, "", fromVoice = true)
+            say(c.text(if (yes) R.string.voice_ask_approved else R.string.voice_ask_declined))
+            return
+        }
+        if (heard.isNullOrBlank()) {
+            answerInteraction(false, "", fromVoice = true)
+            say(c.text(R.string.voice_ask_declined))
+            return
+        }
+        say(c.text(R.string.voice_ask_read_back, heard))
+        if (interactionAck !== ack) return
+        val confirm = listenOnce()
+        if (interactionAck !== ack) return
+        val yes = confirm != null && VoiceCommands.isYes(confirm)
+        answerInteraction(yes, heard, fromVoice = true)
+        say(c.text(if (yes) R.string.voice_ask_sent else R.string.voice_ask_declined))
+    }
+
+    /** One spoken sentence as text; null when nothing was said or it failed. */
+    private suspend fun listenOnce(): String? {
+        c.wakeWord.awaitMicFree()
+        CueTone.play(CueTone.LISTEN)
+        val file = c.voice.newRecordingFile()
+        try {
+            c.recorder.start(file)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return null
+        }
+        val detector = SilenceDetector()
+        var result: SilenceDetector.State
+        try {
+            while (true) {
+                delay(LEVEL_INTERVAL_MS)
+                result = detector.feed(c.recorder.amplitude(), SystemClock.elapsedRealtime())
+                if (result == SilenceDetector.State.DONE || result == SilenceDetector.State.NO_SPEECH || result == SilenceDetector.State.TOO_LONG) break
+            }
+        } catch (e: CancellationException) {
+            c.recorder.cancel()
+            throw e
+        }
+        if (result == SilenceDetector.State.NO_SPEECH) {
+            c.recorder.cancel()
+            return null
+        }
+        val recorded = c.recorder.stop() ?: return null
+        return try {
+            c.voice.transcribe(recorded).takeIf { it.isNotBlank() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        } finally {
+            recorded.delete()
+        }
     }
 
     /** Answer to [ChatUiState.interaction]: [confirmed] (yes/no) and, for input questions, [text]. */
-    fun answerInteraction(confirmed: Boolean, text: String) {
+    fun answerInteraction(confirmed: Boolean, text: String, fromVoice: Boolean = false) {
         val ack = interactionAck ?: return
         interactionAck = null
+        // Tapped in the dialog: stop reading the question / listening for the answer.
+        if (!fromVoice) {
+            interactionVoice?.cancel()
+            interactionVoice = null
+            c.recorder.cancel()
+        }
         val input = _state.value.interaction?.input == true
         _state.update { it.copy(interaction = null) }
         ack(if (confirmed && input) JsonPrimitive(text) else JsonPrimitive(confirmed))
@@ -909,15 +1042,21 @@ class ChatViewModel(
      * model's continuation is appended to it.
      */
     override fun continueResponse() {
+        continueAnswer(voice = false)
+    }
+
+    /** Continues the last answer; false when there is none. In voice mode it is spoken. */
+    private fun continueAnswer(voice: Boolean): Boolean {
         val s = _state.value
-        if (s.streaming || s.loading) return
-        val last = tree.branch().lastOrNull() ?: return
-        if (!last.isAssistant || last.content.isBlank()) return
-        val model = s.models.find { it.id == last.model } ?: s.selectedModel ?: return
+        if (s.streaming || s.loading) return false
+        val last = tree.branch().lastOrNull() ?: return false
+        if (!last.isAssistant || last.content.isBlank()) return false
+        val model = s.models.find { it.id == last.model } ?: s.selectedModel ?: return false
         tree = tree.update(last.id) { it.copy(done = false, error = null) }
-        val assistant = tree.messages[last.id] ?: return
+        val assistant = tree.messages[last.id] ?: return false
         // Same attachments, tools and web search as a normal send, so the continuation sees the same context.
-        val options = composer.options(model)
+        val options = composer.options(model, voice)
+        if (voice) speech.stop()
         stopRequested = false
         _state.update { it.copy(streaming = true, error = null, messages = visible()) }
         c.appState.replyStarted()
@@ -930,11 +1069,12 @@ class ChatViewModel(
         }
         viewModelScope.launch {
             try {
-                generateBody(assistant, model, last.id, options, continuing = true, voice = false, speak = false, replyDone = replyDone)
+                generateBody(assistant, model, last.id, options, continuing = true, voice = voice, speak = voice, replyDone = replyDone)
             } finally {
                 replyDone()
             }
         }
+        return true
     }
 
     /** Thumbs up (1) or down (-1); the comment form follows with [saveRatingDetails]. */
@@ -1060,6 +1200,22 @@ class ChatViewModel(
             speech.stop()
             speakPieces(pieces, messageId)
         }
+    }
+
+    /** "Ich suche kurz" / tone while a voice answer is still silent (setting, on by default). */
+    private fun newSearchCue(voice: Boolean): SearchCue? =
+        if (voice && c.settings.current.voiceSearchCue) SearchCue(SystemClock.elapsedRealtime()) else null
+
+    private fun CoroutineScope.watchSilence(cue: SearchCue): Job = launch {
+        while (cue.pending) {
+            delay(CUE_TICK_MS)
+            cue.tick(SystemClock.elapsedRealtime())?.let(::giveCue)
+        }
+    }
+
+    private fun giveCue(cue: SearchCue.Cue) = when (cue) {
+        SearchCue.Cue.SAY -> speech.enqueue(c.text(R.string.voice_search_cue))
+        SearchCue.Cue.TONE -> CueTone.play(CueTone.WAIT)
     }
 
     private fun speakPieces(pieces: List<String>, messageId: String) {
@@ -1236,6 +1392,7 @@ class ChatViewModel(
 
     override fun startCall() {
         if (_state.value.call != null && _state.value.call?.phase != CallPhase.PAUSED) return
+        resumeJob?.cancel()
         if (!c.recorder.hasPermission()) {
             micIntent = MicIntent.CALL
             _state.update { it.copy(micPermissionNeeded = true) }
@@ -1251,6 +1408,10 @@ class ChatViewModel(
     override fun endCall() {
         callJob?.cancel()
         callJob = null
+        interactionVoice?.cancel()
+        interactionVoice = null
+        resumeJob?.cancel()
+        resumeJob = null
         stopLevelMeter()
         c.recorder.cancel()
         speech.stop()
@@ -1293,6 +1454,7 @@ class ChatViewModel(
                 throw e
             } catch (e: Exception) {
                 _state.update { it.copy(error = UiError(R.string.voice_mic_failed)) }
+                say(c.text(SpokenErrors.of(R.string.voice_mic_failed)))
                 setCall(CallPhase.PAUSED)
                 return
             }
@@ -1334,6 +1496,8 @@ class ChatViewModel(
             } catch (e: Exception) {
                 val cause = e.toUiError()
                 _state.update { it.copy(error = UiError(R.string.voice_stt_failed, detail = cause.detail)) }
+                // Not the server's reason: spoken is only what failed (network, sign-in, speech).
+                say(c.text(SpokenErrors.of(if (cause.messageRes == R.string.error_unknown) R.string.voice_stt_failed else cause.messageRes)))
                 setCall(CallPhase.PAUSED)
                 return
             } finally {
@@ -1341,7 +1505,49 @@ class ChatViewModel(
             }
             if (text.isBlank()) continue
 
-            // 3. answer (spoken while it is written, see generate())
+            // 3. the app's own commands ("stopp", "nochmal", ...): answered here, not sent
+            val confirming = pendingConfirm
+            if (confirming != null) {
+                pendingConfirm = null
+                setCall(CallPhase.SPEAKING, heard = text)
+                if (VoiceCommands.isYes(text)) {
+                    if (!runCommand(confirming, confirmed = true)) return
+                } else {
+                    say(c.text(R.string.voice_cmd_cancelled))
+                }
+                continue
+            }
+            val command = VoiceCommands.parse(text)
+            if (command != null) {
+                setCall(CallPhase.SPEAKING, heard = text)
+                if (!runCommand(command, confirmed = false)) return
+                continue
+            }
+            val name = ChatByName.parse(text)
+            if (name != null) {
+                setCall(CallPhase.SPEAKING, heard = text)
+                if (!openChatByName(name)) return
+                continue
+            }
+            val note = VoiceNote.parse(text)
+            if (note != null) {
+                setCall(CallPhase.SPEAKING, heard = text)
+                saveNoteByVoice(note)
+                continue
+            }
+            val timer = TimerRequest.parse(text)
+            if (timer != null) {
+                setCall(CallPhase.SPEAKING, heard = text)
+                val length = describeDuration(timer)
+                if (c.setTimer(timer, c.text(R.string.app_name))) {
+                    say(c.text(R.string.voice_timer_set, length))
+                } else {
+                    say(c.text(R.string.voice_timer_no_clock))
+                }
+                continue
+            }
+
+            // 4. answer (spoken while it is written, see generate())
             setCall(CallPhase.THINKING, heard = text)
             sendText(text, voice = true, fromInput = false)
             if (!_state.value.streaming) {
@@ -1351,7 +1557,220 @@ class ChatViewModel(
             }
             _state.first { !it.streaming }
             speech.awaitIdle()
+            val failed = _state.value.error
+            // Saving can fail after a spoken answer: that is shown, but voice mode goes on.
+            if (failed != null && failed.messageRes != R.string.error_save_failed) {
+                // The answer failed: say so instead of listening again in silence.
+                say(c.text(SpokenErrors.of(failed.messageRes)))
+                setCall(CallPhase.PAUSED)
+                return
+            }
         }
+    }
+
+    private fun describeDuration(seconds: Int): String = listOfNotNull(
+        (seconds / 3600).takeIf { it > 0 }?.let { c.plural(R.plurals.voice_hours, it) },
+        (seconds % 3600 / 60).takeIf { it > 0 }?.let { c.plural(R.plurals.voice_minutes, it) },
+        (seconds % 60).takeIf { it > 0 }?.let { c.plural(R.plurals.voice_seconds, it) },
+    ).joinToString(" ")
+
+    /**
+     * "Öffne den Chat Urlaub": searches the server, lets the user pick by voice when several fit,
+     * and opens the chat in voice mode only after a spoken "ja". False when it opened one.
+     */
+    private suspend fun openChatByName(name: String): Boolean {
+        val found = try {
+            c.folders.search(name, tagId = null, page = 1).filter { it.id != chatId }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            say(c.text(SpokenErrors.of(e.toUiError().messageRes)))
+            return true
+        }
+        val titles = found.take(ChatByName.MAX_CHOICES).map { it.title?.takeIf { t -> t.isNotBlank() } ?: c.text(R.string.voice_cmd_untitled) }
+        val index = when (titles.size) {
+            0 -> {
+                say(c.text(R.string.voice_chat_not_found, name))
+                return true
+            }
+            1 -> 0
+            else -> {
+                say(c.text(R.string.voice_chat_choose, titles.joinToString(", ")))
+                val answer = listenOnce()
+                answer?.let { ChatByName.choose(it, titles) } ?: run {
+                    say(c.text(R.string.voice_cmd_cancelled))
+                    return true
+                }
+            }
+        }
+        say(c.text(R.string.voice_chat_open_confirm, titles[index]))
+        val yes = listenOnce()?.let { VoiceCommands.isYes(it) } == true
+        if (!yes) {
+            say(c.text(R.string.voice_cmd_cancelled))
+            return true
+        }
+        endCall()
+        c.launches.post(LaunchRequest.VoiceInChat(found[index].id))
+        return false
+    }
+
+    /** "Notiz: ...": read back, saved only after a spoken "ja". */
+    private suspend fun saveNoteByVoice(text: String) {
+        say(c.text(R.string.voice_note_confirm, text))
+        val yes = listenOnce()?.let { VoiceCommands.isYes(it) } == true
+        if (!yes) {
+            say(c.text(R.string.voice_cmd_cancelled))
+            return
+        }
+        try {
+            c.attachmentSources.createNote(text)
+            say(c.text(R.string.voice_note_saved))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val forbidden = (e as? ApiException.Http)?.code.let { it == 403 || it == 401 }
+            say(c.text(if (forbidden) R.string.voice_note_not_allowed else SpokenErrors.of(e.toUiError().messageRes)))
+        }
+    }
+
+    private var resumeJob: Job? = null
+
+    /**
+     * A call or another app took the sound: voice mode pauses; an answer still being written
+     * stops there (it is saved as far as it got). After the call it asks "Weiter?": "ja"
+     * continues the stopped answer, or reads a finished one again, and then listens on;
+     * anything else stays paused.
+     */
+    private fun onAudioInterrupted() {
+        c.audioPlayer.clearInterrupted()
+        val wasWriting = _state.value.streaming
+        callJob?.cancel()
+        callJob = null
+        c.recorder.cancel()
+        if (wasWriting) stop()
+        speech.stop()
+        setCall(CallPhase.PAUSED)
+        resumeJob?.cancel()
+        resumeJob = viewModelScope.launch {
+            delay(RESUME_CHECK_MS)
+            var waited = 0L
+            while (c.audioPlayer.inCall() && waited < RESUME_MAX_WAIT_MS) {
+                delay(RESUME_CHECK_MS)
+                waited += RESUME_CHECK_MS
+            }
+            if (_state.value.call?.phase != CallPhase.PAUSED) return@launch
+            delay(RESUME_CHECK_MS)
+            say(c.text(R.string.voice_resume_ask))
+            val heard = listenOnce()
+            if (_state.value.call?.phase != CallPhase.PAUSED) return@launch
+            if (heard == null || !VoiceCommands.isYes(heard)) return@launch
+            _state.first { !it.streaming }
+            if (wasWriting && continueAnswer(voice = true)) {
+                _state.first { !it.streaming }
+                speech.awaitIdle()
+            } else {
+                val last = tree.branch().lastOrNull { it.isAssistant && it.content.isNotBlank() }
+                if (last != null) {
+                    val chunker = SentenceChunker(splitMode())
+                    speakPieces(chunker.feed(last.content) + chunker.finish(), last.id)
+                    speech.awaitIdle()
+                }
+            }
+            startCall()
+        }
+    }
+
+    /** A command waiting for a spoken "ja" (switching chats). */
+    private var pendingConfirm: VoiceCommand? = null
+
+    private suspend fun say(text: String) {
+        speech.enqueue(text)
+        speech.awaitIdle()
+    }
+
+    /** Runs a voice command; false when voice mode stops (paused, ended or left). */
+    private suspend fun runCommand(command: VoiceCommand, confirmed: Boolean): Boolean {
+        when (command) {
+            VoiceCommand.STOP -> {
+                setCall(CallPhase.PAUSED)
+                return false
+            }
+            VoiceCommand.END -> {
+                endCall()
+                return false
+            }
+            VoiceCommand.CONTINUE -> {
+                setCall(CallPhase.THINKING)
+                if (!continueAnswer(voice = true)) {
+                    say(c.text(R.string.voice_cmd_nothing))
+                } else {
+                    _state.first { !it.streaming }
+                    speech.awaitIdle()
+                }
+            }
+            VoiceCommand.AGAIN -> {
+                val last = tree.branch().lastOrNull { it.isAssistant && it.content.isNotBlank() }
+                if (last == null) {
+                    say(c.text(R.string.voice_cmd_nothing))
+                } else {
+                    val chunker = SentenceChunker(splitMode())
+                    speakPieces(chunker.feed(last.content) + chunker.finish(), last.id)
+                    speech.awaitIdle()
+                }
+            }
+            VoiceCommand.NEW_CHAT -> {
+                if (!confirmed) {
+                    pendingConfirm = VoiceCommand.NEW_CHAT
+                    say(c.text(R.string.voice_cmd_new_chat_confirm))
+                } else {
+                    // A new chat screen in voice mode; back returns to this chat.
+                    endCall()
+                    c.launches.post(LaunchRequest.Voice)
+                    return false
+                }
+            }
+            VoiceCommand.LAST_CHAT -> {
+                val hasMessages = tree.messages.isNotEmpty()
+                if (hasMessages && !confirmed) {
+                    pendingConfirm = VoiceCommand.LAST_CHAT
+                    say(c.text(R.string.voice_cmd_last_chat_confirm))
+                } else {
+                    val recent = try {
+                        c.chats.listChats(1)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        say(c.text(SpokenErrors.of(e.toUiError().messageRes)))
+                        return true
+                    }
+                    val id = LastChat.pick(recent.map { it.id }, chatId)
+                    if (id == null) {
+                        say(c.text(R.string.voice_cmd_no_last_chat))
+                    } else {
+                        val title = recent.first { it.id == id }.title?.takeIf { it.isNotBlank() } ?: c.text(R.string.voice_cmd_untitled)
+                        say(c.text(R.string.voice_cmd_opening, title))
+                        endCall()
+                        c.launches.post(LaunchRequest.VoiceInChat(id))
+                        return false
+                    }
+                }
+            }
+            VoiceCommand.HELP -> say(c.text(R.string.voice_cmd_help))
+            VoiceCommand.STATUS -> {
+                val model = _state.value.selectedModel?.displayName ?: c.text(R.string.voice_cmd_no_model)
+                say(c.text(R.string.voice_cmd_status, model))
+            }
+            VoiceCommand.LOUDER, VoiceCommand.QUIETER -> {
+                c.adjustVolume(up = command == VoiceCommand.LOUDER)
+                say(c.text(if (command == VoiceCommand.LOUDER) R.string.voice_cmd_louder else R.string.voice_cmd_quieter))
+            }
+            VoiceCommand.FASTER, VoiceCommand.SLOWER -> {
+                val speed = VoiceSpeed.step(c.settings.current.voiceSpeed, faster = command == VoiceCommand.FASTER)
+                c.settings.setVoiceSpeed(speed)
+                say(c.text(R.string.voice_cmd_speed, (speed * 100).toInt()))
+            }
+        }
+        return true
     }
 
     private fun startLevelMeter() {
@@ -1451,6 +1870,9 @@ class ChatViewModel(
 
         /** Server-managed: without events for this long, the stored answer is checked. */
         const val LIVE_IDLE_MS = 20_000L
+        const val CUE_TICK_MS = 250L
+        const val RESUME_CHECK_MS = 1_000L
+        const val RESUME_MAX_WAIT_MS = 30 * 60 * 1000L
 
         /** Server-managed: gives up waiting after this many silent rounds (about 5 minutes). */
         const val LIVE_MAX_IDLE_ROUNDS = 15

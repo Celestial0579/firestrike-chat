@@ -1,0 +1,6 @@
+Hands-free voice mode:
+- Commands: stop, continue, again, new chat, louder, quieter, faster, slower, what can you do.
+- Timer through the clock app, save a note, open the last chat or a chat by name; switching and saving only after "yes".
+- Questions of the server (such as allowing a tool) are read out and answered by voice.
+- Errors are spoken; after a call the app asks whether to go on.
+- New setting: the headset button starts voice mode (off by default).

@@ -1,0 +1,3 @@
+- Wake word on a locked phone: the app answers by voice right away, no tap and no unlocking; always a new chat.
+- Set in levels: off, questions and web search (default), or with the model's tools, plus its own model. Raising the level needs fingerprint or PIN.
+- In voice mode the app says "One moment, I am searching" or plays a tone while the answer takes a while.

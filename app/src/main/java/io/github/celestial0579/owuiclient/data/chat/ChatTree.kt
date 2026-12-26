@@ -161,12 +161,13 @@ data class ChatTree(
             return outputText(output)
         }
 
-        /** Answer text of `output` items (the web app's getOutputText). */
+        /** Answer text of `output` items (the web app's getOutputText: non-blank message items joined by "\n"). */
         fun outputText(output: JsonArray): String =
             output.mapNotNull { it as? JsonObject }
                 .filter { (it.str("type") ?: "message") == "message" }
-                .flatMap { item -> item.arr("content")?.mapNotNull { (it as? JsonObject)?.str("text") }.orEmpty() }
-                .joinToString("")
+                .map { item -> item.arr("content")?.mapNotNull { (it as? JsonObject)?.str("text") }.orEmpty().joinToString("") }
+                .filter { it.isNotBlank() }
+                .joinToString("\n")
 
         private fun errorText(element: JsonElement?, content: String): String? = when (element) {
             null, JsonNull -> null

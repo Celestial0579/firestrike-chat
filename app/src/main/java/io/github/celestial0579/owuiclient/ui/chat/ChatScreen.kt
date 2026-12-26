@@ -192,7 +192,7 @@ fun ChatScreen(chatId: String?, startCall: Boolean, folderId: String?, onBack: (
     }
 
     state.interaction?.let { interaction ->
-        InteractionDialog(interaction, onAnswer = vm::answerInteraction)
+        InteractionDialog(interaction, onAnswer = { ok, text -> vm.answerInteraction(ok, text) })
     }
 
     if (state.showModelPicker) {

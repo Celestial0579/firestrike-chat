@@ -75,3 +75,31 @@ private fun splitImages(prose: String): List<Segment> {
     if (after.isNotBlank()) out.add(Segment.Prose(after))
     return out
 }
+
+/** Line starts that belong to a Markdown structure (list, table, quote, heading, indented code). */
+private val STRUCTURE_START = Regex("""^(\s|[-*+]\s|[>|#]|\d+[.)]\s)""")
+
+/** Sentence end, optionally followed by closing quotes, brackets or emphasis. */
+private val SENTENCE_END = Regex("""[.!?\u2026]["'\u201D\u2019)\]*_]*$""")
+
+/**
+ * Models often separate paragraphs with a single line break, which Markdown keeps inside one
+ * paragraph (no gap). A line break after a sentence end, between two plain text lines, becomes
+ * a paragraph break; lists, tables, quotes, headings and indented lines stay as they are.
+ */
+fun paragraphBreaks(prose: String): String {
+    if (!prose.contains('\n')) return prose
+    val lines = prose.split('\n')
+    val out = StringBuilder(prose.length + 16)
+    for (i in lines.indices) {
+        val line = lines[i]
+        out.append(line)
+        if (i == lines.lastIndex) break
+        out.append('\n')
+        val next = lines[i + 1]
+        val plain = line.isNotBlank() && next.isNotBlank() &&
+            !STRUCTURE_START.containsMatchIn(line) && !STRUCTURE_START.containsMatchIn(next)
+        if (plain && SENTENCE_END.containsMatchIn(line.trimEnd())) out.append('\n')
+    }
+    return out.toString()
+}

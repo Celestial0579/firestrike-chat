@@ -15,6 +15,8 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.RadioButton
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.material3.Switch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
@@ -61,6 +63,8 @@ import io.github.celestial0579.owuiclient.system.SigningCertificate
 import io.github.celestial0579.owuiclient.ui.common.appViewModel
 import io.github.celestial0579.owuiclient.ui.components.ErrorBanner
 import io.github.celestial0579.owuiclient.ui.theme.BrandShapes
+import io.github.celestial0579.owuiclient.system.LockLevel
+import io.github.celestial0579.owuiclient.system.LockedModel
 
 /** Third-party components and their licenses (see README.md and NOTICE). */
 private val LICENSES = listOf(
@@ -155,6 +159,64 @@ fun SettingsScreen(onBack: () -> Unit, onChangeServer: () -> Unit, onWakeWordTes
         )
     }
 
+    // Raising what voice mode may do on the locked phone, or changing its model, needs the
+    // device check first.
+    var afterCheck by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val deviceCheck = rememberDeviceCheck(stringResource(R.string.settings_lock_level_check)) { passed ->
+        val action = afterCheck
+        afterCheck = null
+        if (passed && action != null) {
+            action()
+        } else {
+            vm.showLockLevelPicker(false)
+            vm.showLockModelPicker(false)
+        }
+    }
+    if (state.showLockModelPicker) {
+        AlertDialog(
+            onDismissRequest = { vm.showLockModelPicker(false) },
+            title = { Text(stringResource(R.string.settings_lock_model)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    val choose = { id: String? ->
+                        if (LockedModel.needsCheck(state.lockScreenModelId, id)) {
+                            afterCheck = { vm.setLockScreenModel(id) }
+                            deviceCheck()
+                        } else {
+                            vm.showLockModelPicker(false)
+                        }
+                    }
+                    VoiceOption(stringResource(R.string.settings_lock_model_last), state.lockScreenModelId == null) { choose(null) }
+                    state.lockModels.forEach { m -> VoiceOption(m.displayName, state.lockScreenModelId == m.id) { choose(m.id) } }
+                }
+            },
+            confirmButton = { TextButton(onClick = { vm.showLockModelPicker(false) }, shape = BrandShapes.square) { Text(stringResource(R.string.action_cancel)) } },
+            shape = BrandShapes.square,
+        )
+    }
+    if (state.showLockLevelPicker) {
+        AlertDialog(
+            onDismissRequest = { vm.showLockLevelPicker(false) },
+            title = { Text(stringResource(R.string.settings_lock_level)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    LockLevel.entries.forEach { level ->
+                        LockLevelOption(level, selected = state.lockScreenLevel == level) {
+                            if (LockLevel.needsCheck(state.lockScreenLevel, level)) {
+                                afterCheck = { vm.setLockScreenLevel(level) }
+                                deviceCheck()
+                            } else {
+                                vm.setLockScreenLevel(level)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { vm.showLockLevelPicker(false) }, shape = BrandShapes.square) { Text(stringResource(R.string.action_cancel)) } },
+            shape = BrandShapes.square,
+        )
+    }
+
     if (state.showVoicePicker) {
         AlertDialog(
             onDismissRequest = { vm.showVoicePicker(false) },
@@ -215,12 +277,16 @@ interface SettingsActions {
     fun changeServer()
     fun setVoiceAutoSend(value: Boolean)
     fun setReadAloud(value: Boolean)
+    fun setVoiceSearchCue(value: Boolean)
+    fun setHeadsetStart(value: Boolean)
     fun setNotifyReplies(value: Boolean)
     fun setServerManaged(value: Boolean)
     fun showVoicePicker(show: Boolean)
     fun setWakeWord(enabled: Boolean)
     fun showWakeWordPicker(show: Boolean)
     fun setWakeWordOpenFromBackground(enabled: Boolean)
+    fun showLockLevelPicker(show: Boolean)
+    fun showLockModelPicker(show: Boolean)
     fun showLicenses(show: Boolean)
 }
 
@@ -317,6 +383,12 @@ internal fun SettingsContent(
                 checked = state.readAloud,
                 onChange = actions::setReadAloud,
             )
+            SwitchItem(
+                title = stringResource(R.string.settings_voice_search_cue),
+                summary = stringResource(R.string.settings_voice_search_cue_hint),
+                checked = state.voiceSearchCue,
+                onChange = actions::setVoiceSearchCue,
+            )
             ListItem(
                 modifier = Modifier.clickable { actions.showVoicePicker(true) },
                 headlineContent = { Text(stringResource(R.string.settings_tts_voice)) },
@@ -373,6 +445,27 @@ internal fun SettingsContent(
                     checked = state.wakeWordOpenFromBackground && state.wakeWordAvailable,
                     onChange = actions::setWakeWordOpenFromBackground,
                     enabled = state.wakeWordAvailable,
+                )
+                SwitchItem(
+                    title = stringResource(R.string.settings_headset_start),
+                    summary = stringResource(R.string.settings_headset_start_hint),
+                    checked = state.headsetStart && state.wakeWordAvailable,
+                    onChange = actions::setHeadsetStart,
+                    enabled = state.wakeWordAvailable,
+                )
+                ListItem(
+                    modifier = Modifier.clickable(enabled = state.wakeWordAvailable) { actions.showLockLevelPicker(true) },
+                    headlineContent = { Text(stringResource(R.string.settings_lock_level)) },
+                    supportingContent = { Text(stringResource(lockLevelName(state.lockScreenLevel))) },
+                )
+                ListItem(
+                    modifier = Modifier.clickable(enabled = state.wakeWordAvailable) { actions.showLockModelPicker(true) },
+                    headlineContent = { Text(stringResource(R.string.settings_lock_model)) },
+                    supportingContent = {
+                        val id = state.lockScreenModelId
+                        val name = if (id == null) stringResource(R.string.settings_lock_model_last) else state.lockModels.find { it.id == id }?.displayName ?: id
+                        Text(name + "\n" + stringResource(R.string.settings_lock_model_hint))
+                    },
                 )
                 ListItem(
                     modifier = Modifier.clickable(enabled = state.wakeWordAvailable, onClick = onWakeWordTest),
@@ -450,6 +543,35 @@ private fun SwitchItem(title: String, summary: String, checked: Boolean, onChang
         supportingContent = { Text(summary) },
         trailingContent = { Switch(checked = checked, onCheckedChange = null, enabled = enabled) },
     )
+}
+
+private fun lockLevelName(level: LockLevel): Int = when (level) {
+    LockLevel.OFF -> R.string.settings_lock_level_0
+    LockLevel.ANSWERS -> R.string.settings_lock_level_1
+    LockLevel.TOOLS -> R.string.settings_lock_level_2
+}
+
+private fun lockLevelRisk(level: LockLevel): Int = when (level) {
+    LockLevel.OFF -> R.string.settings_lock_level_0_hint
+    LockLevel.ANSWERS -> R.string.settings_lock_level_1_hint
+    LockLevel.TOOLS -> R.string.settings_lock_level_2_hint
+}
+
+@Composable
+private fun LockLevelOption(level: LockLevel, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .padding(vertical = 8.dp),
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Column(Modifier.padding(start = 12.dp)) {
+            Text(stringResource(lockLevelName(level)))
+            Text(stringResource(lockLevelRisk(level)), style = MaterialTheme.typography.bodySmall)
+        }
+    }
 }
 
 @Composable

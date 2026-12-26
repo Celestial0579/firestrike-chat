@@ -870,6 +870,13 @@ class OwuiApi(
      * picker asks for them (`query` is always sent, empty for "all"). The server answers 403 when
      * notes are disabled and 401 without the notes permission.
      */
+    /**
+     * New note (`POST /api/v1/notes/create`, voice mode "Notiz: ..."). 403 when notes are off
+     * or not allowed for the user.
+     */
+    suspend fun createNote(body: JsonObject): JsonObject =
+        call(JsonObject.serializer(), post("/api/v1/notes/create", body.toString()), authClient)
+
     suspend fun searchNotes(query: String, page: Int): NoteListResponse =
         call(
             NoteListResponse.serializer(),

@@ -184,7 +184,7 @@ Without either, `assembleRelease`/`bundleRelease` produce unsigned outputs (for 
 - Store texts for both stores: `fastlane/metadata/android/{en-US,de-DE}/` (title, short and full description, changelogs).
 - Privacy policy: [PRIVACY.md](PRIVACY.md); public page for Google Play and the in-app link under Settings > About: https://firestrike.de/datenschutz/#firestrike-chat (`PRIVACY_URL` in `gradle.properties`). Data safety (Play Console): data is declared as collected (it leaves the device), for app functionality only, not shared, not all encrypted in transit (plain http after a warning); it goes only to the user's own server, never to the developer. Per data type: messages (required); e-mail address, voice recordings, photos, videos, files and docs, in-app search history, other user-generated content (optional).
 - No Google Play Services, Firebase, analytics or ads; all dependencies come from Maven Central or Google Maven. The dependency-metadata blob is disabled for APK and AAB (`dependenciesInfo`).
-- Permissions of the release build (merged manifest, read from the v0.5.0 release APK); details in [PRIVACY.md](PRIVACY.md#permissions):
+- Permissions of the release build (merged manifest, read from the v0.5.0 release APK, plus the permissions added in 0.5.6 and 0.6.0); details in [PRIVACY.md](PRIVACY.md#permissions):
 
   | Permission | Why | When |
   |---|---|---|
@@ -195,6 +195,9 @@ Without either, `assembleRelease`/`bundleRelease` produce unsigned outputs (for 
   | `FOREGROUND_SERVICE_MICROPHONE` | Wake word: on-device listening while its notification is shown | Granted at install; used only when the wake word is switched on |
   | `RECEIVE_BOOT_COMPLETED` | Wake word: after a restart or app update, show "Resume listening" (does not start the microphone) | Granted at install; does nothing while the wake word is off |
   | `SYSTEM_ALERT_WINDOW` (optional) | Wake word: open voice mode from the background; nothing is drawn over other apps | Only after "Open voice mode from the background" is switched on, given in Android's settings |
+  | `WAKE_LOCK` | Wake word on a locked phone: keep the processor awake while answering by voice (max 15 min) | Granted at install |
+  | `USE_BIOMETRIC` | Device check before raising the lock screen level or changing its model | Granted at install |
+  | `SET_ALARM` | Voice mode "Timer 10 minutes": the clock app sets the timer | Granted at install |
   | `<applicationId>.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | Added by AndroidX Core: keeps the app's own runtime broadcast receivers private to the app | Internal, signature level, never shown to the user |
 
   No camera, storage, photo, contacts or location permission: photos and files come from the system pickers, camera photos from the camera app.

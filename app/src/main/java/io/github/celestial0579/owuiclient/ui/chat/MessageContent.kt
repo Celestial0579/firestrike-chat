@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import com.mikepenz.markdown.m3.Markdown
 import com.mikepenz.markdown.model.markdownAnnotator
 import com.mikepenz.markdown.model.markdownInlineContent
+import com.mikepenz.markdown.model.markdownPadding
 import com.mikepenz.markdown.utils.getUnescapedTextInNode
 import io.github.celestial0579.owuiclient.R
 import io.github.celestial0579.owuiclient.data.chat.MessageSources
@@ -103,11 +104,13 @@ fun MessageContent(
         segments.forEach { segment ->
             when (segment) {
                 is Segment.Prose -> {
-                    val text = remember(segment.text, citations) { MessageSources.linkify(segment.text, citations) }
+                    val text = remember(segment.text, citations) { MessageSources.linkify(paragraphBreaks(segment.text), citations) }
                     CompositionLocalProvider(LocalUriHandler provides handler) {
                         Markdown(
                             content = text,
                             modifier = Modifier.fillMaxWidth(),
+                            // A small visible gap between paragraphs (library default 2 dp).
+                            padding = markdownPadding(block = 4.dp),
                             annotator = annotator,
                             inlineContent = chips,
                         )

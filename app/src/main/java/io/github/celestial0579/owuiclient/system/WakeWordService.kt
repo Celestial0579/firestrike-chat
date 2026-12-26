@@ -2,6 +2,7 @@
 package io.github.celestial0579.owuiclient.system
 
 import android.Manifest
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.Service
 import android.content.Context
@@ -13,6 +14,7 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.os.SystemClock
 import io.github.celestial0579.owuiclient.AppContainer
 import io.github.celestial0579.owuiclient.OwuiApp
@@ -26,7 +28,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -45,6 +50,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 class WakeWordService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var listenJob: Job? = null
+    private var buttonJob: Job? = null
+
+    /** Headset button pressed while listening: handled like the wake word. */
+    private val buttonPressed = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private val container: AppContainer get() = (application as OwuiApp).container
 
@@ -85,12 +94,20 @@ class WakeWordService : Service() {
         if (listenJob?.isActive != true) {
             listenJob = scope.launch { listenLoop(c, model) }
         }
+        if (buttonJob?.isActive != true) {
+            buttonJob = scope.launch {
+                combine(c.settings.state.map { it.headsetStart }, c.wakeWord.testing) { on, testing -> on && !testing }
+                    .distinctUntilChanged()
+                    .collect { on -> c.headset.setIdle(if (on) ({ buttonPressed.set(true) }) else null) }
+            }
+        }
         // Not sticky: Android must not restart a microphone service from the background.
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
         scope.cancel()
+        container.headset.setIdle(null)
         container.wakeWord.setRunning(false)
         super.onDestroy()
     }
@@ -108,6 +125,7 @@ class WakeWordService : Service() {
         while (currentCoroutineContext().isActive) {
             // Voice mode (call or dictation) has the microphone: wait until it is done.
             controller.voiceActive.first { !it }
+            buttonPressed.set(false)
             when (withContext(Dispatchers.IO) { listen(c, model) }) {
                 Heard.WAKE_WORD -> onWakeWord(c, model)
                 Heard.VOICE_MODE -> Unit
@@ -128,13 +146,27 @@ class WakeWordService : Service() {
             controller.onTestDetection(SystemClock.elapsedRealtime())
             return
         }
-        if (c.appState.isForeground) {
+        val start = LockedVoicePolicy.start(
+            level = LockLevel.of(c.settings.current.lockScreenLevel),
+            locked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true,
+            screenOn = getSystemService(PowerManager::class.java)?.isInteractive != false,
+            foreground = c.appState.isForeground,
+            canOpenFromBackground = controller.canOpenFromBackground(),
+            signedIn = c.credentials.current != null,
+        )
+        if (start == WakeStart.LOCKED) {
+            // Locked or screen off: answer by voice right here, without opening a screen.
+            LockedVoiceSession(this, c).run()
+            return
+        }
+        if (start == WakeStart.IN_APP) {
             c.launches.post(LaunchRequest.Voice)
             if (awaitVoiceMode(c, VOICE_START_VISIBLE_MS)) c.wakeWordNotifier.cancelHeard()
             return
         }
         // With "display over other apps" Android lets the app open its screen from the background.
-        if (controller.canOpenFromBackground()) {
+        // Android may still block the start (no task of the app): then the notification follows.
+        if (start == WakeStart.OPEN_SCREEN) {
             controller.openVoiceMode()
             if (awaitVoiceMode(c, VOICE_START_OVERLAY_MS)) return
         }
@@ -176,6 +208,7 @@ class WakeWordService : Service() {
                 // quick settings tile without the app being visible): stop and ask for a tap.
                 if (++reads == SILENCE_CHECK_READS && isSilenced(record)) return Heard.FAILED
                 if (n > 0 && engine.process(buffer, n)) return Heard.WAKE_WORD
+                if (buttonPressed.getAndSet(false)) return Heard.WAKE_WORD
             }
             return Heard.VOICE_MODE
         } catch (e: IllegalStateException) {

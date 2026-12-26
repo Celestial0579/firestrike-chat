@@ -50,11 +50,49 @@ object MessageDetails {
 
     fun blocks(message: ChatMessage): List<DetailBlock> {
         val output = message.raw.arr("output")
-        if (output != null && output.isNotEmpty()) {
-            val fromOutput = parseOutput(output)
-            if (fromOutput.isNotEmpty()) return fromOutput
-        }
+        if (output != null && output.isNotEmpty()) return withAllText(parseOutput(output), message.content, output)
         return parseContent(message.content)
+    }
+
+    /**
+     * The answer text never gets lost: `content` (what the server stores as the answer) wins
+     * over `output` items that carry less of it. Text missing at the end is added as a last
+     * text block; text that differs otherwise replaces the output's text blocks (reasoning and
+     * tool blocks stay). Whitespace does not count (the server joins message items with "\n").
+     * Text of hidden message items counts as present (the server puts it into `content` too,
+     * get_output_text), so it is never shown.
+     */
+    internal fun withAllText(fromOutput: List<DetailBlock>, content: String, output: JsonArray): List<DetailBlock> {
+        val present = output.mapNotNull { it as? JsonObject }
+            .filter { it.str("type") == "message" }
+            .joinToString("\n") { partsText(it["content"]) }
+        val presentKey = withoutSpace(present)
+        // No answer text in the output at all: the content as before (also older `<details>` blocks).
+        if (fromOutput.isEmpty() && presentKey.isEmpty()) return parseContent(content)
+        val expected = parseContent(content).filterIsInstance<DetailBlock.Text>().joinToString("\n\n") { it.markdown }.trim()
+        if (expected.isEmpty()) return fromOutput
+        val expectedKey = withoutSpace(expected)
+        // Nothing missing (the output may hold more, e.g. inline reasoning tags).
+        if (presentKey.contains(expectedKey)) return fromOutput
+        if (expectedKey.startsWith(presentKey)) {
+            val rest = expected.substring(indexAfterVisible(expected, presentKey.length)).trim()
+            return if (rest.isEmpty()) fromOutput else fromOutput + DetailBlock.Text(rest)
+        }
+        if (fromOutput.isEmpty()) return parseContent(content)
+        return fromOutput.filter { it !is DetailBlock.Text } + DetailBlock.Text(expected)
+    }
+
+    private fun withoutSpace(s: String): String = buildString(s.length) { s.forEach { if (!it.isWhitespace()) append(it) } }
+
+    /** Index in [s] right after its first [count] non-whitespace characters. */
+    private fun indexAfterVisible(s: String, count: Int): Int {
+        var seen = 0
+        var i = 0
+        while (i < s.length && seen < count) {
+            if (!s[i].isWhitespace()) seen++
+            i++
+        }
+        return i
     }
 
     /** Answer text without reasoning or tool blocks (copy, read aloud). */

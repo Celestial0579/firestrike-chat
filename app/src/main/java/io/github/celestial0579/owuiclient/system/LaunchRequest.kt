@@ -17,6 +17,9 @@ sealed class LaunchRequest {
 
     data class OpenChat(val id: String) : LaunchRequest()
 
+    /** A chat in voice mode ("weiter im letzten Chat"). */
+    data class VoiceInChat(val id: String) : LaunchRequest()
+
     /** App settings (wake word tile without microphone permission). */
     data object Settings : LaunchRequest()
 

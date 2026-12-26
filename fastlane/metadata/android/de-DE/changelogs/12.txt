@@ -1,0 +1,6 @@
+Sprachmodus freihändig:
+- Befehle: stopp, weiter, nochmal, neuer Chat, lauter, leiser, schneller, langsamer, was kannst du.
+- Timer per Uhr-App, Notiz speichern, letzten Chat oder Chat per Name öffnen; Wechsel und Speichern nur nach „Ja“.
+- Fragen des Servers (z. B. Werkzeug erlauben) werden vorgelesen und per Sprache beantwortet.
+- Fehler werden angesagt; nach einem Anruf fragt die App, ob sie weitermacht.
+- Neu einstellbar: Headset-Taste startet den Sprachmodus (Standard aus).

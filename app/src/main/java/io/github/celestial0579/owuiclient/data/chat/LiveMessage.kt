@@ -66,7 +66,11 @@ object LiveMessage {
     fun apply(message: ChatMessage, type: String, data: JsonElement?): ChatMessage {
         val obj = data as? JsonObject
         return when (type) {
-            in COMPLETION_TYPES -> if (obj == null) message else completion(message, obj)
+            in COMPLETION_TYPES -> when {
+                obj == null -> message
+                ResponseStream.isResponseEvent(obj) -> responseEvent(message, obj)
+                else -> completion(message, obj)
+            }
             "status" -> if (obj == null) message else withRaw(message, "statusHistory", JsonArray(message.raw.arr("statusHistory").orEmpty() + obj))
             "chat:message:delta", "message" -> {
                 val text = obj?.str("content").orEmpty()
@@ -85,6 +89,26 @@ object LiveMessage {
             }
             else -> message
         }
+    }
+
+    /**
+     * Streamed Responses event (`response:completion`, 0.14): updates `output`; text deltas are
+     * appended to the content, and a finished item sets the content from the output (web app's
+     * responseCompletionEventHandler). Skipped once the answer is done (the final output wins).
+     */
+    private fun responseEvent(message: ChatMessage, data: JsonObject): ChatMessage {
+        if (message.done) return message
+        val output = ResponseStream.apply(message.raw.arr("output") ?: JsonArray(emptyList()), data)
+        val type = data.str("type").orEmpty()
+        val content = when {
+            type == "response.output_text.delta" -> {
+                val delta = (data["delta"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
+                if (message.content.isEmpty() && delta == "\n") message.content else message.content + delta
+            }
+            type == "response.completed" || type.endsWith(".done") -> ChatTree.outputText(output).ifEmpty { message.content }
+            else -> message.content
+        }
+        return message.copy(content = content, raw = JsonObject(message.raw + ("output" to output)))
     }
 
     private fun completion(message: ChatMessage, data: JsonObject): ChatMessage {

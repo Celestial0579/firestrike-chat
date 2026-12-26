@@ -35,7 +35,10 @@ Your chats are stored on your Open WebUI server, not by the app. Signing out del
 - **Dictation and voice mode** record your voice only while you use them (microphone button, voice mode). The recording is sent to **your** Open WebUI server for speech recognition and deleted from the device right after.
 - **Reading aloud** sends the answer text to your server, which returns the audio. If your server has no voice, the app uses the text-to-speech engine installed on your device; whether that engine works offline depends on the engine.
 - Without the wake word (the default) the app does not listen in the background.
-- **Headset button:** while voice mode or dictation is on, the app registers an Android media session so that the play/pause button of a Bluetooth or wired headset works like a tap. The session carries no title, artwork or other content and is removed when voice mode or dictation ends; outside of that the app does not take the button. No permission is needed.
+- **Headset button:** while voice mode or dictation is on, the app registers an Android media session so that the play/pause button of a Bluetooth or wired headset works like a tap. The session carries no title, artwork or other content and is removed when voice mode or dictation ends; outside of that the app does not take the button, unless you switch on **Headset button starts voice mode** (off by default): then the session stays open while the wake word listens, and a press starts voice mode like the wake word. No permission is needed.
+- **Voice commands** (stop, again, louder, faster, ...) are recognized in the app from the text your server returned for your recording; they are not sent on as a message.
+- **Timer by voice** ("Timer 10 minutes") hands the length to your clock app through Android; the app sends nothing for it to any server.
+- **Notes by voice** ("Note: ...") are saved as a private note on **your** Open WebUI server, only after the app read the text back and you said "yes".
 
 ## Answer notifications and Android Auto
 
@@ -92,6 +95,9 @@ Exporting a chat loads it from **your** server and either writes it into a file 
 | `FOREGROUND_SERVICE_MICROPHONE` | Wake word: listening on the device while its notification is shown | Granted at install; used only when you switch the wake word on (the microphone permission is asked then) |
 | `RECEIVE_BOOT_COMPLETED` | Wake word: after a restart or an app update, shows the "Resume listening" notification (it does not start the microphone) | Granted at install; does nothing while the wake word is off |
 | `SYSTEM_ALERT_WINDOW` ("Display over other apps", optional) | Wake word: lets the app open voice mode when the phrase is heard while the app is in the background. Nothing is drawn over other apps | Only when you switch on "Open voice mode from the background"; the app explains it first, then you give it in Android's settings. Without it, the "tap to talk" notification is used |
+| `WAKE_LOCK` | Wake word on a locked phone: keeps the processor awake while the app answers by voice (at most 15 minutes) | Granted at install; used only for that |
+| `USE_BIOMETRIC` | Raising the lock screen level or changing its model needs your fingerprint, face or screen lock | Granted at install; the check runs only when you change those settings |
+| `SET_ALARM` | "Timer 10 minutes" in voice mode: the clock app sets the timer | Granted at install; used only when you ask for a timer |
 
 ## Server operators
 

@@ -5,8 +5,11 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import io.github.celestial0579.owuiclient.data.api.ServerUrl
+import io.github.celestial0579.owuiclient.data.voice.VoiceSpeed
 import java.io.IOException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,6 +27,12 @@ data class AppSettings(
     val voiceAutoSend: Boolean = false,
     /** Read every answer aloud, also outside call mode. */
     val readAloud: Boolean = false,
+    /** In voice mode: "Ich suche kurz" or a tone while the answer is still silent. */
+    val voiceSearchCue: Boolean = true,
+    /** Headset button starts voice mode while the wake word listens (takes the button from music apps). */
+    val headsetStart: Boolean = false,
+    /** Speaking speed of answers, 0.75-1.5 ("schneller" / "langsamer" in voice mode). */
+    val voiceSpeed: Float = 1f,
     /** Server voice id for read-aloud; null = server default. */
     val ttsVoice: String? = null,
     /** Notify when an answer finishes while the app is in the background. */
@@ -39,6 +48,10 @@ data class AppSettings(
      * "display over other apps" permission) instead of the "tap to talk" notification.
      */
     val wakeWordOpenFromBackground: Boolean = false,
+    /** What voice mode may do on the locked phone: 0 off, 1 answers + web search, 2 + model tools. */
+    val lockScreenLevel: Int = 1,
+    /** Model that answers on the locked phone; null = the last used one. Cleared with the server. */
+    val lockScreenModelId: String? = null,
     /**
      * Server-managed chats over the server's live connection (socket.io) when the server offers
      * it; direct mode otherwise and whenever the connection cannot be made. Default on.
@@ -63,12 +76,17 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
             lastModelId = prefs?.get(LAST_MODEL),
             voiceAutoSend = prefs?.get(VOICE_AUTO_SEND) ?: false,
             readAloud = prefs?.get(READ_ALOUD) ?: false,
+            voiceSearchCue = prefs?.get(VOICE_SEARCH_CUE) ?: true,
+            headsetStart = prefs?.get(HEADSET_START) ?: false,
+            voiceSpeed = VoiceSpeed.valid(prefs?.get(VOICE_SPEED)),
             ttsVoice = prefs?.get(TTS_VOICE),
             notifyReplies = prefs?.get(NOTIFY_REPLIES) ?: true,
             notificationAsked = prefs?.get(NOTIFICATION_ASKED) ?: false,
             wakeWordEnabled = prefs?.get(WAKE_WORD_ENABLED) ?: false,
             wakeWordId = prefs?.get(WAKE_WORD_ID),
             wakeWordOpenFromBackground = prefs?.get(WAKE_WORD_OPEN_FROM_BACKGROUND) ?: false,
+            lockScreenLevel = prefs?.get(LOCK_SCREEN_LEVEL) ?: 1,
+            lockScreenModelId = prefs?.get(LOCK_SCREEN_MODEL),
             serverManaged = prefs?.get(SERVER_MANAGED) ?: true,
         )
         _state.value = settings
@@ -82,9 +100,10 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
             it[SERVER] = server.toString()
             it[HTTP_ACCEPTED] = accepted
             it.remove(LAST_MODEL)
+            it.remove(LOCK_SCREEN_MODEL)
             it.remove(TTS_VOICE)
         }
-        _state.update { it.copy(server = server, httpAccepted = accepted, lastModelId = null, ttsVoice = null) }
+        _state.update { it.copy(server = server, httpAccepted = accepted, lastModelId = null, lockScreenModelId = null, ttsVoice = null) }
     }
 
     suspend fun clearServer() {
@@ -92,9 +111,10 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
             it.remove(SERVER)
             it.remove(HTTP_ACCEPTED)
             it.remove(LAST_MODEL)
+            it.remove(LOCK_SCREEN_MODEL)
             it.remove(TTS_VOICE)
         }
-        _state.update { it.copy(server = null, httpAccepted = false, lastModelId = null, ttsVoice = null) }
+        _state.update { it.copy(server = null, httpAccepted = false, lastModelId = null, lockScreenModelId = null, ttsVoice = null) }
     }
 
     suspend fun setLastModel(id: String) {
@@ -105,6 +125,22 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
     suspend fun setVoiceAutoSend(value: Boolean) {
         dataStore.edit { it[VOICE_AUTO_SEND] = value }
         _state.update { it.copy(voiceAutoSend = value) }
+    }
+
+    suspend fun setVoiceSpeed(value: Float) {
+        val v = VoiceSpeed.valid(value)
+        dataStore.edit { it[VOICE_SPEED] = v }
+        _state.update { it.copy(voiceSpeed = v) }
+    }
+
+    suspend fun setVoiceSearchCue(value: Boolean) {
+        dataStore.edit { it[VOICE_SEARCH_CUE] = value }
+        _state.update { it.copy(voiceSearchCue = value) }
+    }
+
+    suspend fun setHeadsetStart(value: Boolean) {
+        dataStore.edit { it[HEADSET_START] = value }
+        _state.update { it.copy(headsetStart = value) }
     }
 
     suspend fun setReadAloud(value: Boolean) {
@@ -142,6 +178,16 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         _state.update { it.copy(wakeWordOpenFromBackground = value) }
     }
 
+    suspend fun setLockScreenModel(id: String?) {
+        dataStore.edit { if (id == null) it.remove(LOCK_SCREEN_MODEL) else it[LOCK_SCREEN_MODEL] = id }
+        _state.update { it.copy(lockScreenModelId = id) }
+    }
+
+    suspend fun setLockScreenLevel(value: Int) {
+        dataStore.edit { it[LOCK_SCREEN_LEVEL] = value }
+        _state.update { it.copy(lockScreenLevel = value) }
+    }
+
     suspend fun setServerManaged(value: Boolean) {
         dataStore.edit { it[SERVER_MANAGED] = value }
         _state.update { it.copy(serverManaged = value) }
@@ -153,12 +199,17 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         val LAST_MODEL = stringPreferencesKey("last_model_id")
         val VOICE_AUTO_SEND = booleanPreferencesKey("voice_auto_send")
         val READ_ALOUD = booleanPreferencesKey("read_aloud")
+        val VOICE_SEARCH_CUE = booleanPreferencesKey("voice_search_cue")
+        val HEADSET_START = booleanPreferencesKey("headset_start")
+        val VOICE_SPEED = floatPreferencesKey("voice_speed")
         val TTS_VOICE = stringPreferencesKey("tts_voice")
         val NOTIFY_REPLIES = booleanPreferencesKey("notify_replies")
         val NOTIFICATION_ASKED = booleanPreferencesKey("notification_asked")
         val WAKE_WORD_ENABLED = booleanPreferencesKey("wake_word_enabled")
         val WAKE_WORD_ID = stringPreferencesKey("wake_word_id")
         val WAKE_WORD_OPEN_FROM_BACKGROUND = booleanPreferencesKey("wake_word_open_from_background")
+        val LOCK_SCREEN_LEVEL = intPreferencesKey("lock_screen_level")
+        val LOCK_SCREEN_MODEL = stringPreferencesKey("lock_screen_model")
         val SERVER_MANAGED = booleanPreferencesKey("server_managed")
     }
 }

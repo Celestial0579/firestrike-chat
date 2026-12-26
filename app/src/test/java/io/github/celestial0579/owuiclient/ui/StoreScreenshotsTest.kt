@@ -638,12 +638,16 @@ private object NoSettingsActions : SettingsActions {
     override fun changeServer() = Unit
     override fun setVoiceAutoSend(value: Boolean) = Unit
     override fun setReadAloud(value: Boolean) = Unit
+    override fun setVoiceSearchCue(value: Boolean) = Unit
+    override fun setHeadsetStart(value: Boolean) = Unit
     override fun setNotifyReplies(value: Boolean) = Unit
     override fun setServerManaged(value: Boolean) = Unit
     override fun showVoicePicker(show: Boolean) = Unit
     override fun setWakeWord(enabled: Boolean) = Unit
     override fun showWakeWordPicker(show: Boolean) = Unit
     override fun setWakeWordOpenFromBackground(enabled: Boolean) = Unit
+    override fun showLockLevelPicker(show: Boolean) = Unit
+    override fun showLockModelPicker(show: Boolean) = Unit
     override fun showLicenses(show: Boolean) = Unit
 }
 

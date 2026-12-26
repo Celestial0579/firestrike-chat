@@ -14,6 +14,9 @@ import java.util.Locale
 import java.util.UUID
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 
 private val SPEECH_ATTRIBUTES: AudioAttributes = AudioAttributes.Builder()
@@ -22,11 +25,24 @@ private val SPEECH_ATTRIBUTES: AudioAttributes = AudioAttributes.Builder()
     .build()
 
 /** Plays audio files one after the other and holds transient audio focus while speaking. */
-class AudioPlayer(context: Context) {
+class AudioPlayer(context: Context, private val speed: () -> Float = { 1f }) {
     private val audioManager = context.getSystemService(AudioManager::class.java)
+    private val _interrupted = MutableStateFlow(false)
+
+    /** Set when a call or another app took the sound while the app was speaking. */
+    val interrupted: StateFlow<Boolean> = _interrupted.asStateFlow()
+
     private val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
         .setAudioAttributes(SPEECH_ATTRIBUTES)
+        .setOnAudioFocusChangeListener { change -> if (AudioInterruption.pauses(change)) _interrupted.value = true }
         .build()
+
+    fun clearInterrupted() {
+        _interrupted.value = false
+    }
+
+    /** True while a phone or VoIP call (or its ringing) holds the audio. */
+    fun inCall(): Boolean = audioManager?.mode?.let { AudioInterruption.inCall(it) } == true
 
     fun acquireFocus() {
         audioManager?.requestAudioFocus(focusRequest)
@@ -56,6 +72,8 @@ class AudioPlayer(context: Context) {
                 true
             }
             player.prepare()
+            val rate = speed()
+            if (rate != 1f) player.playbackParams = player.playbackParams.setSpeed(rate)
             player.start()
         } catch (e: Exception) {
             finish()
@@ -77,7 +95,7 @@ class AudioPlayer(context: Context) {
 
 /** Android's own text-to-speech, used when the server has no voice. Works offline if the
  * device has a voice for the language installed. */
-class DeviceTts(private val context: Context) {
+class DeviceTts(private val context: Context, private val speed: () -> Float = { 1f }) {
     private var tts: TextToSpeech? = null
     private var ready: CompletableDeferred<Boolean>? = null
     private val pending = HashMap<String, CompletableDeferred<Unit>>()
@@ -120,6 +138,7 @@ class DeviceTts(private val context: Context) {
     /** Speaks [text] and returns when it has been spoken (or failed). */
     suspend fun speak(text: String): Boolean {
         val engine = engine() ?: return false
+        engine.setSpeechRate(speed())
         val id = UUID.randomUUID().toString()
         val done = CompletableDeferred<Unit>()
         synchronized(pending) { pending[id] = done }

@@ -1,0 +1,3 @@
+- Weckwort bei gesperrtem Handy: Die App antwortet sofort per Sprache, ohne Tippen und ohne Entsperren; immer ein neuer Chat.
+- Einstellbar in Stufen: Aus, Fragen und Websuche (Standard) oder mit den Werkzeugen des Modells, dazu ein eigenes Modell. Höher stellen nur mit Fingerabdruck oder PIN.
+- Im Sprachmodus sagt die App „Ich suche kurz“ oder gibt einen Ton, wenn die Antwort auf sich warten lässt.
